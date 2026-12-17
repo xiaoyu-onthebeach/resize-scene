@@ -1516,15 +1516,17 @@ function closeSizeBarAnim() {
   sizeBarEl.classList.toggle('closing-reset', !!sizeBarEl._owReset);
   sizeBarEl.style.width = `${w0}px`;
   void sizeBarEl.offsetWidth;
-  sizeBarEl.style.transition = 'width 240ms cubic-bezier(.4, 0, .2, 1), background-color 160ms ease';
+  sizeBarEl.style.transition = 'width 170ms cubic-bezier(.4, 0, .2, 1), background-color 160ms ease';
   sizeBarEl.style.width = `${w1}px`;
-  clearTimeout(sizeBarEl._closeT);
-  sizeBarEl._closeT = setTimeout(endCloseSizeBar, 260);
+  clearTimeout(sizeBarEl._closeT); clearTimeout(sizeBarEl._swapT);
+  // Partway through the shrink, swap W / H out for the pixel label so it shows up early (fading in)
+  sizeBarEl._swapT = setTimeout(() => sizeBarEl.classList.add('closing-label'), 70);
+  sizeBarEl._closeT = setTimeout(endCloseSizeBar, 190);
 }
 function endCloseSizeBar() {
-  clearTimeout(sizeBarEl._closeT);
+  clearTimeout(sizeBarEl._closeT); clearTimeout(sizeBarEl._swapT);
   if (!sizeBarEl.classList.contains('closing')) return;
-  sizeBarEl.classList.remove('closing', 'closing-reset');
+  sizeBarEl.classList.remove('closing', 'closing-reset', 'closing-label');
   sizeBarEl.style.width = ''; sizeBarEl.style.transition = '';
 }
 
