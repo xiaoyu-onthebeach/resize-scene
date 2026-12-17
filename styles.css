@@ -539,7 +539,7 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 .crop-h::before { content: ""; position: absolute; inset: -4px; }  /* larger grab area */
 /* Corners: a blue L bracket with a 1px white outline and rounded outer corner, sitting just outside
    the dashed line. Edges: a small blue bar with a white outline, also outside the line.
-   Edge hover: inverted (white fill, blue outline); corners don't change on hover. */
+   No hover colour change. */
 .crop-h::after { content: ""; position: absolute; box-sizing: border-box; }
 .crop-h[data-h="nw"] { left: 0;    top: 0;    cursor: nwse-resize; }
 .crop-h[data-h="n"]  { left: 50%;  top: 0;    cursor: ns-resize; }
@@ -557,8 +557,6 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 .crop-h[data-h="sw"]::after { left: 3px;  bottom: 3px; transform: scaleY(-1); }
 .crop-h[data-h="n"]::after, .crop-h[data-h="s"]::after,
 .crop-h[data-h="e"]::after, .crop-h[data-h="w"]::after { background: #4570FF; border: 1px solid #FFFFFF; }
-.crop-h[data-h="n"]:hover::after, .crop-h[data-h="s"]:hover::after,
-.crop-h[data-h="e"]:hover::after, .crop-h[data-h="w"]:hover::after { background: #FFFFFF; border-color: #4570FF; }
 .crop-h[data-h="n"]::after { left: 3px; top: 3px;    width: 10px; height: 5px; }
 .crop-h[data-h="s"]::after { left: 3px; bottom: 3px; width: 10px; height: 5px; }
 .crop-h[data-h="w"]::after { top: 3px;  left: 3px;   width: 5px; height: 10px; }
