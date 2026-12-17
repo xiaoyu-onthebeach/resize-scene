@@ -339,6 +339,12 @@ button {
 /* Body: label (collapsed) or W / H / confirm (fixed-active). Clips while the pill grows. */
 .sb-body { display: flex; align-items: center; min-width: 0; align-self: stretch; margin: -8px 0; padding: 8px 0; }
 .size-bar.growing .sb-body { overflow: hidden; }   /* clip only while growing, so tooltips can show */
+/* Collapsing (active → default): keep W / H / reset on screen, clipped from the right, fading out */
+.size-bar.closing .sb-body { overflow: hidden; }
+.size-bar.closing .sb-label { display: none; }
+.size-bar.closing .sb-edit { display: flex; animation: sb-fade-out 200ms ease both; }
+.size-bar.closing .sb-tip { display: none; }
+@keyframes sb-fade-out { from { opacity: 1; } to { opacity: 0; } }
 .sb-label { display: flex; align-items: center; height: 32px; font-size: 14px; color: #fff; white-space: nowrap; cursor: pointer; }
 .scene.crop-auto .sb-label { cursor: default; }
 .sp-text { display: flex; gap: 4px; }
@@ -399,6 +405,11 @@ body[data-pill="labeled"] .sp-mode-name { display: block; }
   background: #26262C; border: 1px solid transparent; border-radius: 10px; cursor: text;
 }
 .sb-field:focus-within { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+/* Hover / scrub: lighter fill + left-right cursor (drag to change the number); typing keeps the text cursor */
+.sb-field, .sb-field input { cursor: ew-resize; }
+.sb-field:hover, .sb-field.scrubbing { background: #2F2F37; }
+.sb-field:focus-within, .sb-field:focus-within input { cursor: text; }
+body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: none; }
 .sb-field span { color: #8B8B96; font-size: 14px; }
 .sb-field input {
   flex: none; width: 4.2ch; height: 100%; padding: 0;   /* fits 4 digits */
@@ -503,7 +514,7 @@ body[data-pill="labeled"] .sp-mode-name { display: block; }
   position: absolute; inset: 0; z-index: 2;
   display: none;
   flex-direction: row; align-items: flex-start; padding: 0; isolation: isolate;
-  border: calc(1px * var(--iz, 1)) dashed #4570FF;
+  border: calc(1px * var(--iz, 1)) dashed #FFFFFF;
   border-radius: 0;
   cursor: move;
 }
@@ -526,7 +537,10 @@ body[data-pill="labeled"] .sp-mode-name { display: block; }
   transform: translate(-50%, -50%) scale(var(--iz, 1));
 }
 .crop-h::before { content: ""; position: absolute; inset: -4px; }  /* larger grab area */
-.crop-h::after { content: ""; position: absolute; box-sizing: border-box; border: 0 solid #4570FF; }
+/* Corners: a blue L bracket with a 1px white outline and rounded outer corner, sitting just outside
+   the dashed line. Edges: a small blue bar with a white outline, also outside the line.
+   Edge hover: inverted (white fill, blue outline); corners don't change on hover. */
+.crop-h::after { content: ""; position: absolute; box-sizing: border-box; }
 .crop-h[data-h="nw"] { left: 0;    top: 0;    cursor: nwse-resize; }
 .crop-h[data-h="n"]  { left: 50%;  top: 0;    cursor: ns-resize; }
 .crop-h[data-h="ne"] { left: 100%; top: 0;    cursor: nesw-resize; }
@@ -535,12 +549,20 @@ body[data-pill="labeled"] .sp-mode-name { display: block; }
 .crop-h[data-h="s"]  { left: 50%;  top: 100%; cursor: ns-resize; }
 .crop-h[data-h="sw"] { left: 0;    top: 100%; cursor: nesw-resize; }
 .crop-h[data-h="w"]  { left: 0;    top: 50%;  cursor: ew-resize; }
-.crop-h[data-h="nw"]::after { left: 6.5px;  top: 6.5px;    width: 12px; height: 12px; border-left-width: 3px;  border-top-width: 3px; }
-.crop-h[data-h="ne"]::after { right: 6.5px; top: 6.5px;    width: 12px; height: 12px; border-right-width: 3px; border-top-width: 3px; }
-.crop-h[data-h="se"]::after { right: 6.5px; bottom: 6.5px; width: 12px; height: 12px; border-right-width: 3px; border-bottom-width: 3px; }
-.crop-h[data-h="sw"]::after { left: 6.5px;  bottom: 6.5px; width: 12px; height: 12px; border-left-width: 3px;  border-bottom-width: 3px; }
-.crop-h[data-h="n"]::after, .crop-h[data-h="s"]::after { left: 2px; top: 6.5px; width: 12px; height: 3px; background: #4570FF; }
-.crop-h[data-h="e"]::after, .crop-h[data-h="w"]::after { left: 6.5px; top: 2px; width: 3px; height: 12px; background: #4570FF; }
+.crop-h[data-h="nw"]::after, .crop-h[data-h="ne"]::after,
+.crop-h[data-h="se"]::after, .crop-h[data-h="sw"]::after { width: 14px; height: 14px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14'%3E%3Cpath d='M.5 3A2.5 2.5 0 0 1 3 .5h10.5v5h-8v8h-5z' fill='%234570FF' stroke='%23FFFFFF'/%3E%3C/svg%3E") no-repeat; }
+.crop-h[data-h="nw"]::after { left: 3px;  top: 3px; }
+.crop-h[data-h="ne"]::after { right: 3px; top: 3px;    transform: scaleX(-1); }
+.crop-h[data-h="se"]::after { right: 3px; bottom: 3px; transform: scale(-1, -1); }
+.crop-h[data-h="sw"]::after { left: 3px;  bottom: 3px; transform: scaleY(-1); }
+.crop-h[data-h="n"]::after, .crop-h[data-h="s"]::after,
+.crop-h[data-h="e"]::after, .crop-h[data-h="w"]::after { background: #4570FF; border: 1px solid #FFFFFF; }
+.crop-h[data-h="n"]:hover::after, .crop-h[data-h="s"]:hover::after,
+.crop-h[data-h="e"]:hover::after, .crop-h[data-h="w"]:hover::after { background: #FFFFFF; border-color: #4570FF; }
+.crop-h[data-h="n"]::after { left: 3px; top: 3px;    width: 10px; height: 5px; }
+.crop-h[data-h="s"]::after { left: 3px; bottom: 3px; width: 10px; height: 5px; }
+.crop-h[data-h="w"]::after { top: 3px;  left: 3px;   width: 5px; height: 10px; }
+.crop-h[data-h="e"]::after { top: 3px;  right: 3px;  width: 5px; height: 10px; }
 
 .scene.selected .scene-frame { outline: calc(2px * var(--iz, 1)) solid #ffffff; }
 .scene.drop-target .scene-frame { outline: calc(2px * var(--iz, 1)) dashed var(--accent); }
@@ -1055,7 +1077,7 @@ body.crop-dragging .size-bar, body.crop-dragging .tb-bar { visibility: hidden; }
    Active, with reset — after a pixel change: padding 0 8 0 4, divider + Reset pop in after the bar grows. */
 body[data-pill="compact"] .size-bar { height: 40px; padding: 4px 16px 4px 4px; }
 body[data-pill="compact"] .scene:not(.size-open) .size-bar:hover { background: #19191D; }   /* hover: fill + blue ring */
-body[data-pill="compact"] .scene.size-open .size-bar { background: #19191D; padding: 4px 12px 4px 4px; }
+body[data-pill="compact"] .scene.size-open .size-bar { background: #19191D; border: 1px solid #26262C; border-radius: 32px; padding: 4px 12px 4px 4px; gap: 8px; height: 40px; }
 body[data-pill="compact"] .scene.size-open .size-bar.has-reset { padding: 0 8px 0 4px; }
 body[data-pill="compact"] .sb-mode { width: 32px; height: 32px; }
 body[data-pill="compact"] .sb-mode .mi { width: 24px; height: 24px; }   /* 24px icon in the 32px circle */
@@ -1066,12 +1088,17 @@ body[data-pill="compact"] .sb-mode-tip, body[data-pill="compact"] .sb-tip { bott
 body[data-pill="compact"] .sb-confirm { display: none; }
 body[data-pill="compact"] .sb-edit .sb-divider, body[data-pill="compact"] .sb-revert { display: none; }
 body[data-pill="compact"] .size-bar.has-reset .sb-edit .sb-divider { display: block; height: 38px; margin: 0; }
-body[data-pill="compact"] .size-bar.has-reset .sb-revert { display: flex; width: 28px; height: 28px; }
+body[data-pill="compact"] .size-bar.has-reset .sb-revert,
+body[data-pill="compact"] .size-bar.closing-reset .sb-revert { display: flex; width: 28px; height: 28px; }
+body[data-pill="compact"] .size-bar.closing-reset .sb-edit .sb-divider { display: block; height: 38px; margin: 0 0 0 2px; }
 body[data-pill="compact"] .size-bar.reset-pop .sb-edit .sb-divider,
 body[data-pill="compact"] .size-bar.reset-pop .sb-revert { animation: sb-pop 220ms cubic-bezier(.34, 1.56, .64, 1) 220ms both; }
 @keyframes sb-pop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
 /* Compact active: fields hug their digits (Figma 207px with no reset) */
 body[data-pill="compact"] .sb-edit { gap: 6px; }
-body[data-pill="compact"] .sb-field { gap: 6px; }
+body[data-pill="compact"] .sb-field { gap: 4px; padding: 0 5px; }   /* active bar: 200×40 with 4-digit values */
 body[data-pill="compact"] .sb-field input { field-sizing: content; width: auto; min-width: 2ch; }
 body[data-pill="compact"] .size-bar.has-reset .sb-edit .sb-divider { margin-left: 2px; }
+/* Size pill: all text 12px (label, mode name, W / H fields, tooltips) */
+.size-bar, .size-bar .sb-label, .size-bar .sb-field span, .size-bar .sb-field input,
+.size-bar .sb-mode-tip, .size-bar .sb-tip { font-size: 12px; }

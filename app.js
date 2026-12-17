@@ -1209,7 +1209,8 @@ function moveCropDrag(e) {
   const d = cropDrag, s = d.start;
   if (!d.moved && Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 3) {
     d.moved = true;
-    document.body.classList.add('crop-dragging'); // hide the size bars until release
+    if (d.mode === 'image') document.body.classList.add('crop-dragging'); // moving the image: hide the size bars until release
+    // resizing / moving the box: the pill stays on screen, W / H follow live
   }
   if (!d.moved) return;
   const dx = (e.clientX - d.sx) / cam.z, dy = (e.clientY - d.sy) / cam.z; // screen → world
@@ -1462,6 +1463,7 @@ const sizeBarEl = scene.querySelector('.size-bar');
 function openSizeBar() {
   if (scene.classList.contains('size-open')) return;
   const w0 = sizeBarEl.offsetWidth || sizeBarEl._cw || 0; // collapsed width (last seen, if cropping already hid it)
+  endCloseSizeBar();
   scene.classList.add('size-open');
   growSizeBar(w0);
 }
@@ -1486,16 +1488,45 @@ const sceneSizeEl = scene.querySelector('.scene-size');
 new ResizeObserver(() => {
   const w = sizeBarEl.offsetWidth;
   if (!w) { sizeAnchored = false; return; }            // hidden: re-centre next time it shows
-  if (!scene.classList.contains('size-open')) sizeBarEl._cw = w;
+  if (scene.classList.contains('size-open') && !sizeBarEl.classList.contains('growing')) {
+    sizeBarEl._ow = w;                                 // active width + reset state, for the collapse animation
+    sizeBarEl._owReset = sizeBarEl.classList.contains('has-reset');
+  }
+  if (!scene.classList.contains('size-open') && !sizeBarEl.classList.contains('closing')) sizeBarEl._cw = w;
   if (!sizeAnchored && !scene.classList.contains('size-open')) {
     sceneSizeEl.style.setProperty('--aw', `${w}px`);
     sizeAnchored = true;
   }
 }).observe(sizeBarEl);
-new MutationObserver(() => {                            // collapsed: drop any in-flight grow styles
-  if (scene.classList.contains('size-open')) return;
-  clearTimeout(sizeBarEl._growT); sizeBarEl.style.width = ''; sizeBarEl.style.transition = ''; sizeBarEl.classList.remove('growing');
+let sizeWasOpen = false;
+new MutationObserver(() => {
+  const open = scene.classList.contains('size-open');
+  const wasOpen = sizeWasOpen; sizeWasOpen = open;
+  if (open) return;
+  clearTimeout(sizeBarEl._growT); sizeBarEl.classList.remove('growing');   // drop any in-flight grow
+  if (wasOpen) closeSizeBarAnim();
+  else if (!sizeBarEl.classList.contains('closing')) { sizeBarEl.style.width = ''; sizeBarEl.style.transition = ''; }
 }).observe(scene, { attributes: true, attributeFilter: ['class'] });
+/** Active → default: the bar shrinks back (the right side is clipped first) while W / H / reset fade out. */
+function closeSizeBarAnim() {
+  sizeBarEl.style.transition = 'none'; sizeBarEl.style.width = '';
+  const w1 = sizeBarEl.offsetWidth, w0 = sizeBarEl._ow;
+  if (!w1 || !w0 || w0 <= w1) { sizeBarEl.style.transition = ''; return; }   // hidden (e.g. left edit mode) or nothing to shrink
+  sizeBarEl.classList.add('closing');
+  sizeBarEl.classList.toggle('closing-reset', !!sizeBarEl._owReset);
+  sizeBarEl.style.width = `${w0}px`;
+  void sizeBarEl.offsetWidth;
+  sizeBarEl.style.transition = 'width 240ms cubic-bezier(.4, 0, .2, 1), background-color 160ms ease';
+  sizeBarEl.style.width = `${w1}px`;
+  clearTimeout(sizeBarEl._closeT);
+  sizeBarEl._closeT = setTimeout(endCloseSizeBar, 260);
+}
+function endCloseSizeBar() {
+  clearTimeout(sizeBarEl._closeT);
+  if (!sizeBarEl.classList.contains('closing')) return;
+  sizeBarEl.classList.remove('closing', 'closing-reset');
+  sizeBarEl.style.width = ''; sizeBarEl.style.transition = '';
+}
 
 function setCropMode(m, { enter = true } = {}) {
   if (m === 'auto') {
@@ -1633,6 +1664,34 @@ for (const [el, other, isW] of [[bar.w, bar.h, true], [bar.h, bar.w, false]]) {
     if (e.key === 'Enter') el.blur();                 // commit → change → resize (cropping stays open)
     if (e.key === 'Escape') { el.value = isW ? Math.round(sceneCur.w) : Math.round(sceneCur.h); renderSizeControl(); el.blur(); }
   });
+  // Scrub: drag left / right on the field to decrease / increase (2 px per pixel, Shift ×10).
+  // A click without dragging focuses the field for typing.
+  const field = el.closest('.sb-field');
+  field?.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || document.activeElement === el) return;   // already typing: normal text editing
+    e.preventDefault(); e.stopPropagation();
+    const x0 = e.clientX, v0 = Math.round(+el.value) || 64;
+    let scrubbing = false;
+    field.setPointerCapture(e.pointerId);
+    const move = (ev) => {
+      const dx = ev.clientX - x0;
+      if (!scrubbing && Math.abs(dx) < 3) return;
+      if (!scrubbing) { scrubbing = true; document.body.classList.add('scrubbing'); field.classList.add('scrubbing'); }
+      const v = Math.min(8192, Math.max(64, v0 + Math.round(dx) * (ev.shiftKey ? 20 : 2)));
+      if (v !== Math.round(+el.value)) { el.value = v; apply(); }
+    };
+    const up = () => {
+      field.removeEventListener('pointermove', move);
+      field.removeEventListener('pointerup', up);
+      field.removeEventListener('pointercancel', up);
+      document.body.classList.remove('scrubbing'); field.classList.remove('scrubbing');
+      if (!scrubbing) { el.focus(); el.select(); }
+    };
+    field.addEventListener('pointermove', move);
+    field.addEventListener('pointerup', up);
+    field.addEventListener('pointercancel', up);
+  });
+  field?.addEventListener('click', (e) => { e.stopPropagation(); if (document.activeElement !== el) e.preventDefault(); });   // focus is handled on pointerup
 }
 }
 
