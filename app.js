@@ -1451,19 +1451,17 @@ function renderCustom() {
   updateCustomTip();
 }
 
-/* "Custom size" tooltip under the aspect ratio field. Shown after the user changes the scene size (crop confirmed,
-   or W / H set outside cropping) while the scene doesn't match the selected size; hidden once the user clicks
-   anywhere in the Generation settings panel, until the next size change. */
+/* "Custom size" note under the aspect ratio field: shown while the scene is a custom size that doesn't match the
+   selected output size (not while cropping, not with Aspect ratio → Custom). */
 const customTip = document.getElementById('customTip');
-let customTipOn = false;
+let customTipOn = false; // kept in per-scene state; the note itself follows the scene size
 function showCustomTip() { customTipOn = true; updateCustomTip(); }
 function updateCustomTip() {
   const [pw, ph] = dims(gen.ratio, gen.res);
   const off = !gen.custom && !crop && !!sceneCustom && (Math.round(sceneCustom.w) !== pw || Math.round(sceneCustom.h) !== ph);
-  customTip.hidden = !(customTipOn && off);
+  customTip.hidden = !off;
+  genPanel.classList.toggle('has-note', off);
 }
-// Any click in the Generation settings panel dismisses it (capture: before the panel's own handlers)
-genPanel.addEventListener('pointerdown', () => { if (customTipOn) { customTipOn = false; updateCustomTip(); } }, true);
 
 function applyCustomInput() {
   const read = (id) => Math.round(+document.getElementById(id).value);

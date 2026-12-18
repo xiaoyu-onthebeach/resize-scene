@@ -524,10 +524,11 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 }
 .scene.cropping .crop-box { display: flex; z-index: 4; } /* above the scene head / foot, so corner handles stay grabbable */
 .scene.cropping .scene-frame, .scene.selected.cropping .scene-frame { outline: none; } /* the dashed crop box replaces the selected outline */
-/* Image outside the crop box: shown, under a 30% white square-grid (checker) pattern */
+/* Image outside the crop box: shown, under a 30% white square-grid (checker) pattern. Sized in scene px (32px
+   squares), so it scales with the canvas zoom like the image does; ≈8px squares on screen at the first view (~25%). */
 .scene.cropping .scene-overflow { opacity: 1; transition: none; }
 .scene.cropping .scene-overflow::after {
-  background: repeating-conic-gradient(#fff 0 25%, transparent 0 50%) 0 0 / calc(16px * var(--iz, 1)) calc(16px * var(--iz, 1));
+  background: repeating-conic-gradient(#fff 0 25%, transparent 0 50%) 0 0 / 64px 64px;
   opacity: .3;
 }
 .scene.cropping .layer-overflow { opacity: 1; filter: none; transition: none; }
@@ -811,7 +812,7 @@ body.crop-dragging .size-bar, body.crop-dragging .tb-bar { visibility: hidden; }
 .ratio-wrap { position: relative; margin-bottom: 16px; }
 .ratio-select {
   width: 100%; height: 40px;
-  display: flex; align-items: center; gap: 12px;
+  display: flex; flex-direction: column; align-items: flex-start;
   padding: 0 10px 0 12px;
   border-radius: 8px;
   border: 1px solid #2F2F37;
@@ -819,6 +820,31 @@ body.crop-dragging .size-bar, body.crop-dragging .tb-bar { visibility: hidden; }
   font-size: 14px;
 }
 .ratio-select:hover { background: var(--hover); }
+.ratio-row { width: 100%; height: 38px; display: flex; align-items: center; gap: 12px; flex: none; }
+/* Figma: Tooltip (286×56, max 308) > Frame 323 — custom-size note under the aspect ratio field: row, padding 12, gap 8, 286×56, #2F2F37, radius 8 */
+.ratio-note {
+  box-sizing: border-box;
+  display: flex; flex-direction: row; align-items: center;
+  padding: 12px; gap: 8px;
+  width: 100%; min-width: 50px; max-width: 308px; min-height: 56px; flex: none; align-self: stretch;
+  margin-bottom: 16px;
+  background: #2F2F37; border-radius: 8px;
+  /* Figma: Tooltip shadow */
+  box-shadow: 0 1px 6px -1px rgba(0, 0, 0, 0.02);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.03)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.02));
+  color: #fff; font-size: 13px; line-height: 16px;
+}
+.ratio-note { position: relative; }
+/* Arrow at the top centre, pointing up at the aspect ratio field: 16×8, slightly rounded tip */
+.ratio-note::before {
+  content: ""; position: absolute; top: -5px; left: calc(50% - 5.5px);
+  width: 11px; height: 11px;
+  background: inherit; border-radius: 2px 0 0 0;
+  transform: rotate(45deg);
+}
+.ratio-note svg, .ratio-note span { flex: none; position: relative; }
+.ratio-note span { flex: 1; }
+.ratio-note[hidden] { display: none; }
 .ratio-shape {
   width: 18px; height: 18px; flex: 0 0 auto;
   border: 1.5px solid #fff; border-radius: 3px;
@@ -877,24 +903,10 @@ body.crop-dragging .size-bar, body.crop-dragging .tb-bar { visibility: hidden; }
   -moz-appearance: textfield;
 }
 .size-field input::-webkit-outer-spin-button, .size-field input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-/* Note below the dropdown: 8px under the box, 16px above the next row */
-/* "Custom size" tooltip above the aspect ratio field, arrow (centred) pointing down at it */
-.custom-tip {
-  position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 5;
-  box-sizing: border-box; width: max-content; max-width: 278px; margin: 0 auto;   /* centred over the field */
-  padding: 8px 10px; border-radius: 8px;
-  background: #4A4858; color: #fff; font-size: 12px; line-height: 16px;
-  pointer-events: none;
-  animation: custom-tip-in 160ms ease-out both;
-}
-.custom-tip::before {
-  content: ""; position: absolute; left: calc(50% - 4px); bottom: -4px; width: 8px; height: 8px;
-  background: inherit; transform: rotate(45deg); border-radius: 1px;
-}
-.custom-tip[hidden] { display: none; }
-@keyframes custom-tip-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-/* The panel grows with the custom rows, so Generate keeps its 24px bottom gap without scrolling */
+/* The panel grows with the custom rows / the custom-size note (56px + 16px gap), so Generate keeps its 24px
+   bottom gap without scrolling */
 .gen-panel.is-custom { height: calc(518px + 48px); }
+.gen-panel.has-note { height: calc(518px + 72px); }
 
 /* "Show scene in output ratio" — Figma: column, centered, 286×24 */
 .scene-switch {
