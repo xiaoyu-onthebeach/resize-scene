@@ -4,6 +4,33 @@
    ────────────────────────────────────────────────────────────── */
 const canvas = document.getElementById('canvas');
 const world = document.getElementById('world');
+
+/* ───────── Scenes on the canvas ─────────
+   Scene 1: the image only · Scene 2: + text & shape layers · Scene 3: + stickers & selection boxes.
+   Scenes 2 and 3 are copies of Scene 1's markup, laid out to its right, starting outside edit mode.
+   One scene is "active" (the one being edited, or the last one edited): it sits centred on the world
+   origin, owns the size pill and the global scene state; the others keep their state in sceneStates. */
+const SCENE_SETUP = [
+  { id: 'scene-1', name: 'Scene 1', cls: '' },
+  { id: 'scene-2', name: 'Scene 2', cls: 'show-layers' },
+  { id: 'scene-3', name: 'Scene 3', cls: 'show-stickers' },
+];
+{
+  const tpl = document.getElementById('scene-1');
+  let prev = tpl;
+  for (const def of SCENE_SETUP.slice(1)) {
+    const el = tpl.cloneNode(true);
+    el.id = def.id;
+    el.classList.remove('editing', 'selected');
+    if (def.cls) el.classList.add(def.cls);
+    el.querySelector('.scene-name').textContent = def.name;
+    el.querySelector('.scene-size')?.remove();   // the size pill lives in the active scene only
+    prev.after(el);
+    prev = el;
+  }
+}
+const baseScenes = SCENE_SETUP.map((def) => document.getElementById(def.id));
+const sceneStates = new Map(); // inactive scene → its saved size / mode / selection state
 const zoomLabel = document.getElementById('zoomLabel');
 
 const MIN_Z = 0.1;
@@ -493,19 +520,72 @@ function snapSceneSize(box) {
   if (zoomOnResize === 'fit') fitRect(r, true);
   requestAnimationFrame(() => requestAnimationFrame(() => scene.classList.remove('no-anim')));
 }
-const genScenes = []; // { el, line, x, y, w, h } — x, y: world position of the frame's left / top edge
-const GEN_GAP = 600;  // world px between the scenes
+const genScenes = []; // { el, line, src, x, y, w, h } — src: the scene it was generated from; x, y: left / top edge
+const GEN_GAP = 600;   // world px before a generated scene
+const SCENE_GAP = 400; // world px between the base scenes
 const GEN_LOAD_MS = 5000;
-let genCount = 1;
+let genCount = SCENE_SETUP.length;
 
-function layoutGenScenes() {
-  let prevRight = (typeof sceneCur !== 'undefined' ? sceneCur.w : 0) / 2; // scene 1 is centred on the origin
-  for (const g of genScenes) {
-    Object.assign(g.el.style, { left: `${g.x}px`, top: `${g.y}px`, width: `${g.w}px`, height: `${g.h}px` });
-    const w = g.x - prevRight;
-    Object.assign(g.line.style, { left: `${prevRight}px`, top: `${g.y + g.h / 2}px`, width: `${Math.max(0, w)}px` });
-    prevRight = g.x + g.w;
+/** Row order on the canvas: each base scene, then the scenes generated from it. */
+function sceneRow() {
+  const row = [];
+  for (const el of baseScenes) {
+    row.push({ el });
+    for (const g of genScenes) if (g.src === el) row.push({ el: g.el, g });
   }
+  return row;
+}
+/** Lay every scene out in one row around the active scene, which stays centred on the world origin
+    (setSceneBox places it). Each item is centred on y = 0 and the gaps are kept, so scenes never overlap:
+    a resize pushes the neighbours outwards (or pulls them in), and cropping one edge moves only the scenes
+    on that side. Neighbours jump to their new place, with no animation. */
+function layoutGenScenes() {
+  if (crop) return linkActiveScene();   // while cropping the neighbours stay put (see shiftNeighbours)
+  const row = sceneRow();
+  // The active scene counts at its final size, so the neighbours jump straight there even while it animates
+  const size = (it) => (it.g ? { w: it.g.w, h: it.g.h } : it.el === scene ? (sizeTween ? sizeTween.to : sceneCur) : sceneStates.get(it.el).cur);
+  const gap = (it) => (it.g ? GEN_GAP : SCENE_GAP);   // gap before this item
+  const ai = row.findIndex((it) => it.el === scene);
+  const xs = [];
+  xs[ai] = -size(row[ai]).w / 2;
+  for (let i = ai + 1; i < row.length; i++) xs[i] = xs[i - 1] + size(row[i - 1]).w + gap(row[i]);
+  for (let i = ai - 1; i >= 0; i--) xs[i] = xs[i + 1] - gap(row[i + 1]) - size(row[i]).w;
+  row.forEach((it, i) => {
+    const { w, h } = size(it);
+    Object.assign(it, { x: xs[i], y: -h / 2, w, h });
+    if (it.el === scene) return;
+    it.el.style.transition = 'none';   // neighbours jump to their new place, no animation
+    Object.assign(it.el.style, { left: `${xs[i]}px`, top: `${-h / 2}px`, width: `${w}px`, height: `${h}px` });
+    if (it.g) {
+      it.g.x = xs[i]; it.g.y = -h / 2;
+      const prevRight = xs[i - 1] + size(row[i - 1]).w;     // linked to the scene (or result) before it
+      Object.assign(it.g.line.style, { left: `${prevRight}px`, top: '0px', width: `${Math.max(0, xs[i] - prevRight)}px` });
+    }
+  });
+  return row;
+}
+
+/** Cropping: the world shifts under the camera to keep the active scene centred, so the neighbours shift
+    the same amount and stay where they are on screen; they are not re-aligned to the new size. */
+function shiftNeighbours(dx, dy) {
+  for (const el of sceneStates.keys()) {
+    el.style.left = `${parseFloat(el.style.left) + dx}px`;
+    el.style.top = `${parseFloat(el.style.top) + dy}px`;
+  }
+  for (const g of genScenes) {
+    g.x += dx; g.y += dy;
+    Object.assign(g.el.style, { left: `${g.x}px`, top: `${g.y}px` });
+    g.line.style.left = `${parseFloat(g.line.style.left) + dx}px`;
+    g.line.style.top = `${parseFloat(g.line.style.top) + dy}px`;
+  }
+  linkActiveScene();
+}
+/** The connection line from the active scene to its first result starts at the scene's right edge. */
+function linkActiveScene() {
+  const g = genScenes.find((q) => q.src === scene);
+  if (!g) return;
+  const left = sceneCur.w / 2;
+  Object.assign(g.line.style, { left: `${left}px`, width: `${Math.max(0, g.x - left)}px` });
 }
 
 function generate() {
@@ -521,14 +601,12 @@ function generate() {
   setEditing(scene, false);               // panels hide, scene returns to its original size
   const s1 = sceneRect();
 
-  const last = genScenes[genScenes.length - 1];
-  const left = last ? last.x + last.w + GEN_GAP : s1.w / 2 + GEN_GAP;
-  const g = { x: left, y: -out.h / 2, w: out.w, h: out.h };
+  const g = { src: scene, w: out.w, h: out.h }; // placed after this scene's earlier results; the rest of the row moves over
   const n = ++genCount;
   g.el = document.createElement('div');
   g.el.className = 'gen-scene loading entering';
   g.el.innerHTML = `
-    <div class="gs-head"><span class="scene-name">Scene 1 - generating</span></div>
+    <div class="gs-head"><span class="scene-name">${scene.querySelector('.scene-name').textContent} - generating</span></div>
     <div class="gen-stack">${'<span></span>'.repeat(Math.min(3, Math.max(0, gen.count - 1)))}</div>
     <div class="gen-frame">
       ${src ? `<img class="gen-img" src="${src}" alt="" draggable="false" style="left:calc(50% + ${img.x - img.w / 2}px);top:calc(50% + ${img.y - img.h / 2}px);width:${img.w}px;height:${img.h}px" />` : ''}
@@ -542,9 +620,10 @@ function generate() {
   layoutGenScenes();
   requestAnimationFrame(() => requestAnimationFrame(() => { g.el.classList.remove('entering'); g.line.classList.remove('entering'); }));
 
-  // Push the current scene to the left: frame scene 1 + every generated scene
+  // Push the current scene to the left: frame it + every scene generated from it
+  const mine = genScenes.filter((q) => q.src === scene);
   const x0 = -s1.w / 2, x1 = g.x + g.w;
-  const y0 = Math.min(s1.y, ...genScenes.map((q) => q.y)), y1 = Math.max(s1.y + s1.h, ...genScenes.map((q) => q.y + q.h));
+  const y0 = Math.min(s1.y, ...mine.map((q) => q.y)), y1 = Math.max(s1.y + s1.h, ...mine.map((q) => q.y + q.h));
   fitRect({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, !tune.animate, undefined, 80);
 
   setTimeout(() => {
@@ -557,6 +636,10 @@ document.querySelector('.generate-main').addEventListener('click', (e) => { e.st
 /** Editing state: task bar + generation settings open and the scene's × shown. Leaving it hides
     the panels; the scene then shows its options menu on hover, whose Edit button comes back here. */
 function setEditing(sceneEl, on) {
+  if (on && sceneEl !== scene) {          // editing another scene: the current one leaves edit mode first
+    if (scene.classList.contains('editing')) setEditing(scene, false);
+    activateScene(sceneEl);
+  }
   if (!on && crop) exitCrop();            // confirm a crop in progress before leaving
   // Preview mode toolbar: Select, Hand, Annotate, Section (edit tools come back in edit mode)
   document.body.classList.toggle('preview-mode', !on);
@@ -681,7 +764,7 @@ ratioMenu.addEventListener('click', (e) => {
 });
 document.addEventListener('click', () => { ratioMenu.hidden = true; });
 /* ───────── Scene size follows the selected output size ───────── */
-const scene = document.getElementById('scene-1');
+let scene = document.getElementById('scene-1'); // the active scene (see activateScene)
 
 /* The scene's own size: what it was created with (Square 2K here). "Show scene in output ratio"
    previews the selection on it; turning the toggle off returns it to this original size. */
@@ -839,6 +922,7 @@ function setImage(sceneEl, src, w, h) {
   originalImages.set(sceneEl, { x: 0, y: 0, w, h });
   relinkLayers(sceneEl); // layers stay where they are, now attached to the new image
   if (sceneEl === scene) setMixAnchor(sceneEl); // a newly placed image is Mix's new original
+  else if (sceneStates.has(sceneEl)) Object.assign(sceneStates.get(sceneEl), { anchor: null, snap: null });
   applyImage(sceneEl);
   if (src) {
     sceneEl.querySelectorAll('.scene-img').forEach((img) => { img.src = src; });
@@ -1150,8 +1234,9 @@ function exitCrop() {
   crop = null;
   document.body.classList.remove('tb-open');
   updateToolbarCrop();
-  // Crop confirmed: closest ratio + 1K/2K/4K, and the "custom size" note if it isn't an exact match
-  if (resized) { setLiveSceneOff(); matchSelectionToScene(sceneCur.w, sceneCur.h); }
+  // Crop confirmed after a resize: the scene keeps its size, the ratio selection stays as it is,
+  // and a tooltip under the ratio field says the output uses that ratio
+  if (resized) { setLiveSceneOff(); showCustomTip(); }
 }
 
 /** A customized scene keeps its own size: switch to Fix mode (without resizing). */
@@ -1183,8 +1268,8 @@ function shiftSceneContent(sceneEl, dx, dy) {
   cam.x -= dx * cam.z; cam.y -= dy * cam.z;
   target.x -= dx * cam.z; target.y -= dy * cam.z;
   gridOrigin.x += dx; gridOrigin.y += dy; // background dots don't move
-  for (const g of genScenes) { g.x += dx; g.y += dy; } // generated scenes don't move either
-  layoutGenScenes();
+  if (crop) shiftNeighbours(dx, dy); // cropping: the other scenes stay put on screen
+  else layoutGenScenes();
   render();
 }
 
@@ -1247,22 +1332,6 @@ function moveCropDrag(e) {
   if (d.mode === 'resize') crop.resized = true; // the selection is matched when cropping ends
   if (gen.custom) renderCustom();                // Custom: W / H follow the drag live
   renderSizeControl();
-}
-
-/** When cropping ends after a manual resize: select the aspect ratio closest to the scene's (and the 1K/2K/4K closest to
-    its long edge). Only the selection changes — the scene keeps the size you cropped it to. */
-function matchSelectionToScene(w, h) {
-  const a = Math.log(w / h);
-  let best = gen.ratio, bestD = Infinity;
-  for (const r of RATIOS) {
-    const d = Math.abs(Math.log(r.w / r.h) - a);
-    if (d < bestD - 1e-9) { best = r; bestD = d; } // ties keep the earlier entry (base ratios before model sizes)
-  }
-  const long = Math.max(w, h);
-  const res = [1, 2, 4].reduce((p, c) => (Math.abs(Math.log(c * 1024 / long)) < Math.abs(Math.log(p * 1024 / long)) ? c : p));
-  gen.custom = false;   // Custom W / H also lands on the closest ratio once cropping ends
-  gen.ratio = best; gen.res = res;
-  renderGen();          // also shows / hides the "custom size" note
 }
 
 function endCropDrag(e) {
@@ -1370,11 +1439,7 @@ function renderCustom() {
   document.getElementById('resSeg').classList.toggle('is-custom', on);
   genPanel.classList.toggle('is-custom', on);
   if (!on) {
-    // A hand-sized scene (crop / size bar) that isn't exactly the selected preset → output is the closest match
-    const [pw, ph] = dims(gen.ratio, gen.res);
-    const off = !crop && !!sceneCustom && (Math.round(sceneCustom.w) !== pw || Math.round(sceneCustom.h) !== ph); // only once the crop is confirmed
-    document.getElementById('customNote').hidden = !off;
-    genPanel.classList.toggle('has-note', off);
+    updateCustomTip();
     return;
   }
   document.getElementById('ratioName').textContent = 'Custom';
@@ -1383,10 +1448,22 @@ function renderCustom() {
     const el = document.getElementById(id);
     if (document.activeElement !== el) el.value = v; // don't fight the user's typing
   }
-  // The note waits until the crop is confirmed (then the selection becomes the closest ratio)
-  document.getElementById('customNote').hidden = true;
-  genPanel.classList.remove('has-note');
+  updateCustomTip();
 }
+
+/* "Custom size" tooltip under the aspect ratio field. Shown after the user changes the scene size (crop confirmed,
+   or W / H set outside cropping) while the scene doesn't match the selected size; hidden once the user clicks
+   anywhere in the Generation settings panel, until the next size change. */
+const customTip = document.getElementById('customTip');
+let customTipOn = false;
+function showCustomTip() { customTipOn = true; updateCustomTip(); }
+function updateCustomTip() {
+  const [pw, ph] = dims(gen.ratio, gen.res);
+  const off = !gen.custom && !crop && !!sceneCustom && (Math.round(sceneCustom.w) !== pw || Math.round(sceneCustom.h) !== ph);
+  customTip.hidden = !(customTipOn && off);
+}
+// Any click in the Generation settings panel dismisses it (capture: before the panel's own handlers)
+genPanel.addEventListener('pointerdown', () => { if (customTipOn) { customTipOn = false; updateCustomTip(); } }, true);
 
 function applyCustomInput() {
   const read = (id) => Math.round(+document.getElementById(id).value);
@@ -1401,7 +1478,7 @@ function applyCustomInput() {
   renderCustom();
   renderSizeControl();
   updateRevert();
-  if (!crop) { setLiveSceneOff(); requestAnimationFrame(() => scene.classList.remove('no-anim')); }
+  if (!crop) { setLiveSceneOff(); showCustomTip(); requestAnimationFrame(() => scene.classList.remove('no-anim')); }
 }
 
 /* ───────── Size pill / selection bar (Crop trigger "Size pill") ─────────
@@ -1432,7 +1509,7 @@ function setSceneSizeManual(w, h) {
   renderCustom();
   renderSizeControl();
   updateRevert();
-  if (!crop) { setLiveSceneOff(); requestAnimationFrame(() => scene.classList.remove('no-anim')); }
+  if (!crop) { setLiveSceneOff(); showCustomTip(); requestAnimationFrame(() => scene.classList.remove('no-anim')); }
 }
 /* Scene size mode, set from the size pill / bar (replaces the old "Show scene in output ratio" toggle):
    auto — the scene follows the output ratio selected in Generation settings (no cropping); pill + bar show its name
@@ -1499,14 +1576,15 @@ new ResizeObserver(() => {
   }
 }).observe(sizeBarEl);
 let sizeWasOpen = false;
-new MutationObserver(() => {
+const sizeOpenObserver = new MutationObserver(() => {
   const open = scene.classList.contains('size-open');
   const wasOpen = sizeWasOpen; sizeWasOpen = open;
   if (open) return;
   clearTimeout(sizeBarEl._growT); sizeBarEl.classList.remove('growing');   // drop any in-flight grow
   if (wasOpen) closeSizeBarAnim();
   else if (!sizeBarEl.classList.contains('closing')) { sizeBarEl.style.width = ''; sizeBarEl.style.transition = ''; }
-}).observe(scene, { attributes: true, attributeFilter: ['class'] });
+});
+for (const el of baseScenes) sizeOpenObserver.observe(el, { attributes: true, attributeFilter: ['class'] });
 /** Active → default: the bar shrinks back (the right side is clipped first) while W / H / reset fade out. */
 function closeSizeBarAnim() {
   sizeBarEl.style.transition = 'none'; sizeBarEl.style.width = '';
@@ -1706,7 +1784,10 @@ function updateToolbarCrop() {
   document.getElementById('toolbar').classList.toggle('has-crop', show);
   tbCrop.classList.toggle('active', show && !!crop && document.body.classList.contains('tb-open'));
 }
-new MutationObserver(updateToolbarCrop).observe(scene, { attributes: true, attributeFilter: ['class'] });
+{
+  const obs = new MutationObserver(updateToolbarCrop);
+  for (const el of baseScenes) obs.observe(el, { attributes: true, attributeFilter: ['class'] });
+}
 tbCrop.addEventListener('click', (e) => {
   e.stopPropagation();
   if (crop) return exitCrop();                        // second click confirms, like Crop
@@ -1726,12 +1807,67 @@ for (const id of ['customW', 'customH']) {
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter') el.blur(); e.stopPropagation(); });
 }
 
+/* ───────── Active scene ─────────
+   The active scene owns the global scene state (size, mode, reset point, Mix anchor, output selection…).
+   Switching saves it for the old scene, loads the new scene's, moves the size pill over and re-centres
+   the world on the new scene; the camera moves the opposite way, so nothing jumps on screen. */
+function captureSceneState() {
+  return {
+    cur: { ...sceneCur }, custom: sceneCustom, own: sceneOwnCustom, reset: resetPoint, mode: cropMode,
+    anchor: mixAnchor, snap: editImageSnapshot, tip: customTipOn,
+    gen: { ratio: gen.ratio, res: gen.res, custom: gen.custom, liveScene: gen.liveScene },
+  };
+}
+function defaultSceneState() {
+  return {
+    cur: { w: 2048, h: 2048 }, custom: null, own: null, reset: null, mode: 'auto', anchor: null, snap: null, tip: false,
+    gen: { ratio: sceneOrigin.ratio, res: sceneOrigin.res, custom: false, liveScene: true },
+  };
+}
+function activateScene(el) {
+  if (el === scene || !sceneStates.has(el)) return;
+  if (crop) exitCrop();
+  if (sizeTween) { sizeTween.t0 = -Infinity; stepSizeTween(performance.now()); }
+  const st = sceneStates.get(el);
+  const cx = parseFloat(el.style.left) + st.cur.w / 2, cy = parseFloat(el.style.top) + st.cur.h / 2; // its centre now
+  sceneStates.set(scene, captureSceneState());
+  sceneStates.delete(el);
+  el.appendChild(sceneSizeEl);   // the size pill moves to the active scene
+  sizeAnchored = false;
+  scene = el;
+  el.style.transition = '';      // the active scene animates its own resizes again
+  el.classList.add('no-anim');   // …but not this move to the origin (the camera compensates)
+  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('no-anim')));
+  ({ custom: sceneCustom, own: sceneOwnCustom, reset: resetPoint, mode: cropMode, anchor: mixAnchor, snap: editImageSnapshot, tip: customTipOn } = st);
+  sceneCur = { ...st.cur };
+  Object.assign(gen, st.gen);
+  cancelTween();
+  cam.x += cx * cam.z; cam.y += cy * cam.z;
+  target.x += cx * cam.z; target.y += cy * cam.z;
+  gridOrigin.x -= cx; gridOrigin.y -= cy;
+  setSceneBox(sceneCur.w, sceneCur.h); // centres it on the origin and lays the rest out around it
+  render();
+  // Panels and settings follow the active scene
+  layerState.show = el.classList.contains('show-layers');
+  layerState.stickers = el.classList.contains('show-stickers');
+  document.getElementById('layersToggle').checked = layerState.show;
+  document.getElementById('layersModeRow').hidden = !layerState.show;
+  document.getElementById('stickersToggle').checked = layerState.stickers;
+  renderGen();
+  updateRevert();
+}
+
 renderGen();
-setImage(scene, null, 2048, 2048); // sample image fills the default 2K square
-initLayers(scene);
-layoutLayers(scene);
+for (const el of baseScenes) {
+  el._sample = 'square';
+  setImage(el, null, 2048, 2048); // sample image fills the default 2K square
+  initLayers(el);
+  layoutLayers(el);
+  el.style.setProperty('--thumb', 'url("assets/scene-sample.jpg")');
+  if (el !== scene) sceneStates.set(el, defaultSceneState());
+}
 applySceneSize(true);
-scene.style.setProperty('--thumb', 'url("assets/scene-sample.jpg")');
+layoutGenScenes(); // Scenes 2 and 3 to the right of Scene 1 (the first view stays on Scene 1, in edit mode)
 
 // Expose for console experiments
 /** Step to the next aspect ratio — used by the Tuning panel's preview. */
@@ -1743,7 +1879,7 @@ function nextRatio() {
 }
 
 window.canvasApi = {
-  setDisplayMode, setCropTrigger, layerState, sceneLayers, setLayersVisible, setLayerMode, setStickersVisible,
+  setDisplayMode, setCropTrigger, layerState, activateScene, baseScenes, setEditing, sceneLayers, setLayersVisible, setLayerMode, setStickersVisible,
   cam, target, zoomAt, zoomToFit, setZoomOnResize, setPillStyle, setTool, jumpTo, setPanelsVisible, gen, applySceneSize, setImage, images,
   tune, TUNE_DEFAULTS, EASE_PRESETS, easingFn, applyTuning, nextRatio,
 };

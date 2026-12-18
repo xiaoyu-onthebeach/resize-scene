@@ -859,7 +859,7 @@ body.crop-dragging .size-bar, body.crop-dragging .tb-bar { visibility: hidden; }
   width: 100%; height: 40px; flex: none; align-self: stretch;
   margin-bottom: 16px;
 }
-.custom-size[hidden], .custom-note[hidden] { display: none; }
+.custom-size[hidden] { display: none; }
 .size-field {
   flex: 1; min-width: 0; height: 40px;
   display: flex; align-items: center; gap: 12px;
@@ -878,11 +878,23 @@ body.crop-dragging .size-bar, body.crop-dragging .tb-bar { visibility: hidden; }
 }
 .size-field input::-webkit-outer-spin-button, .size-field input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 /* Note below the dropdown: 8px under the box, 16px above the next row */
-.ratio-wrap:has(+ .custom-note:not([hidden])) { margin-bottom: 8px; }
-.custom-note { font-size: 13px; line-height: 18px; color: #9A9AA4; margin: 0 0 16px; }
+/* "Custom size" tooltip above the aspect ratio field, arrow (centred) pointing down at it */
+.custom-tip {
+  position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); z-index: 5;
+  box-sizing: border-box; width: max-content; max-width: 278px; margin: 0 auto;   /* centred over the field */
+  padding: 8px 10px; border-radius: 8px;
+  background: #4A4858; color: #fff; font-size: 12px; line-height: 16px;
+  pointer-events: none;
+  animation: custom-tip-in 160ms ease-out both;
+}
+.custom-tip::before {
+  content: ""; position: absolute; left: calc(50% - 4px); bottom: -4px; width: 8px; height: 8px;
+  background: inherit; transform: rotate(45deg); border-radius: 1px;
+}
+.custom-tip[hidden] { display: none; }
+@keyframes custom-tip-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 /* The panel grows with the custom rows, so Generate keeps its 24px bottom gap without scrolling */
 .gen-panel.is-custom { height: calc(518px + 48px); }
-.gen-panel.has-note:not(.is-custom) { height: calc(518px + 44px); }   /* note: two 18px lines + 8px gap */
 
 /* "Show scene in output ratio" — Figma: column, centered, 286×24 */
 .scene-switch {

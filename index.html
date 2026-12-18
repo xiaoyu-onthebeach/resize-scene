@@ -214,9 +214,10 @@
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" /></svg>
             </button>
             <div class="ratio-menu" id="ratioMenu" hidden></div>
+            <!-- Tooltip above the dropdown after the user changes the scene size; gone once the user clicks
+                 anywhere in the Generation settings panel -->
+            <div class="custom-tip" id="customTip" role="status" hidden>Your scene is a custom size. The output will use the ratio above.</div>
           </div>
-          <!-- Shown below the dropdown once a hand-cropped scene doesn't match the selected size exactly -->
-          <p class="custom-note" id="customNote" hidden>Your scene is a custom size. The output will be the closest match.</p>
           <!-- Custom size (Aspect ratio → Custom): W / H in output px, synced with cropping on the canvas -->
           <div class="custom-size" id="customSize" hidden>
             <label class="size-field"><span>W</span><input type="number" id="customW" min="64" max="8192" step="1" inputmode="numeric" /></label>
