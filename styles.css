@@ -1055,6 +1055,18 @@ body.crop-dragging .size-bar, body.crop-dragging .tb-bar { visibility: hidden; }
 .gen-link.entering { transform: scaleX(0); }
 .gen-scene { position: absolute; transition: opacity 320ms ease, transform 420ms cubic-bezier(.2, .7, .2, 1); }
 .gen-scene.entering { opacity: 0; transform: translateX(calc(40px * var(--iz, 1))); }
+/* Neighbour scenes: Overlap — the active scene stacks above the others; while it's being edited, the other scenes
+   and results dim to 30% */
+.scene.active-scene { z-index: 6; }   /* above the other scenes' heads / pills (z-index up to 5) */
+body[data-neighbour="overlap"] #world:has(.scene.active-scene.editing) .scene:not(.active-scene),
+body[data-neighbour="overlap"] #world:has(.scene.active-scene.editing) .gen-scene:not(.entering),
+body[data-neighbour="overlap"] #world:has(.scene.active-scene.editing) .gen-link { opacity: .3; }
+/* …and its empty frame area is filled with the canvas colour, so it covers what's underneath */
+body[data-neighbour="overlap"] .scene.active-scene.editing .scene-frame { background: #131316; }
+/* Hide: the scenes / results the editing scene overlaps are hidden until it leaves edit mode */
+.extra-off { display: none !important; }   /* extra test scenes: Overlap / Hide only */
+.ov-hidden { opacity: 0 !important; }   /* opacity, so layers that force visibility hide too */
+.ov-hidden, .ov-hidden * { pointer-events: none !important; }
 .gs-head {
   position: absolute; left: 0; bottom: 100%;
   width: calc(100% * var(--z, 1)); height: 40px;

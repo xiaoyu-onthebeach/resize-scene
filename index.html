@@ -357,6 +357,21 @@
     </div>
     <p class="tune-note">Auto-fit: when the scene ratio / size changes, the camera zooms so the scene fits the viewport · Keep zoom: the zoom level stays as it is and the scene simply grows or shrinks on the canvas (around its centre).</p>
 
+    <div class="tune-group">NEIGHBOUR SCENES</div>
+    <div class="tune-seg" id="neighbourSeg">
+      <button data-neighbour="shift" title="The scenes next to the editing scene move to make space for it">Shift</button>
+      <button data-neighbour="overlap" class="active" title="The scenes next to the editing scene stay put; the editing scene may overlap them">Overlap</button>
+      <button data-neighbour="hide" title="The scenes next to the editing scene stay put; the ones it overlaps are hidden until it leaves edit mode">Hide</button>
+    </div>
+    <p class="tune-note">Shift: when the editing scene changes size, the scenes around it move (no animation) to keep their gaps · Overlap: the scenes around it stay where they are; the editing scene covers them and they dim to 30% · Hide: they stay where they are, and the ones the editing scene overlaps are hidden until you leave edit mode. While cropping they always stay put.</p>
+    <div class="tune-row">
+      <label class="switch" title="12 more scenes around Scenes 1–3 (a column left and right, a row above and below), to test the neighbour options with">
+        <span>Extra scenes around</span>
+        <input type="checkbox" id="extrasToggle" checked />
+        <span class="switch-track"><span class="switch-thumb"></span></span>
+      </label>
+    </div>
+
     <div class="tune-group">SIZE PILL STYLE</div>
     <div class="tune-seg" id="pillStyleSeg">
       <button data-pill="compact" class="active" title="Icon + value (ratio name or W x H)">Compact</button>

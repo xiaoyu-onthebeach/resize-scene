@@ -30,6 +30,29 @@ const SCENE_SETUP = [
   }
 }
 const baseScenes = SCENE_SETUP.map((def) => document.getElementById(def.id));
+/* Extra scenes for testing the Overlap / Hide neighbour options: a grid around the row (a column left and right of
+   it, a row above and below). Only shown in those modes. Grid cells as [column, row], the base row being row 0. */
+const EXTRA_CELLS = [[-1, -1], [0, -1], [1, -1], [2, -1], [3, -1], [-1, 0], [3, 0], [-1, 1], [0, 1], [1, 1], [2, 1], [3, 1]];
+const extraScenes = [];
+{
+  const tpl = document.getElementById('scene-1');
+  let prev = baseScenes[baseScenes.length - 1];
+  const kinds = ['', 'show-layers', 'show-stickers'];
+  EXTRA_CELLS.forEach(([c, r], i) => {
+    const el = tpl.cloneNode(true);
+    el.id = `scene-x${i + 1}`;
+    el.classList.remove('editing', 'selected');
+    el.classList.add('extra-scene', 'extra-off');
+    if (kinds[i % 3]) el.classList.add(kinds[i % 3]);
+    el.querySelector('.scene-name').textContent = `Scene ${SCENE_SETUP.length + i + 1}`;
+    el.querySelector('.scene-size')?.remove();
+    el._cell = [c, r];
+    prev.after(el);
+    prev = el;
+    extraScenes.push(el);
+  });
+}
+const allScenes = [...baseScenes, ...extraScenes];
 const sceneStates = new Map(); // inactive scene → its saved size / mode / selection state
 const zoomLabel = document.getElementById('zoomLabel');
 
@@ -524,12 +547,12 @@ const genScenes = []; // { el, line, src, x, y, w, h } — src: the scene it was
 const GEN_GAP = 600;   // world px before a generated scene
 const SCENE_GAP = 400; // world px between the base scenes
 const GEN_LOAD_MS = 5000;
-let genCount = SCENE_SETUP.length;
+let genCount = SCENE_SETUP.length + EXTRA_CELLS.length;
 
 /** Row order on the canvas: each base scene, then the scenes generated from it. */
 function sceneRow() {
   const row = [];
-  for (const el of baseScenes) {
+  for (const el of extrasOn ? allScenes : baseScenes) {   // the extra scenes, when shown
     row.push({ el });
     for (const g of genScenes) if (g.src === el) row.push({ el: g.el, g });
   }
@@ -539,30 +562,132 @@ function sceneRow() {
     (setSceneBox places it). Each item is centred on y = 0 and the gaps are kept, so scenes never overlap:
     a resize pushes the neighbours outwards (or pulls them in), and cropping one edge moves only the scenes
     on that side. Neighbours jump to their new place, with no animation. */
+/* Prototype option: what the neighbour scenes do when the editing scene changes size —
+   'shift' (default): they move (no animation) to keep their gaps · 'overlap': they stay put and the scene may overlap
+   them (the others dim while editing) · 'hide': they stay put, and the ones the editing scene overlaps are hidden
+   until it leaves edit mode */
+let neighbourMode = 'shift';   // the first layout is a Shift grid; the default option (Overlap) is set right after it
+const neighboursStay = () => neighbourMode !== 'shift';
+/** The extra scenes (and their results) are only on the canvas while "Extra scenes" is on. */
+function showExtraScenes(on) {
+  for (const el of extraScenes) el.classList.toggle('extra-off', !on);
+  for (const g of genScenes) if (extraScenes.includes(g.src)) { g.el.classList.toggle('extra-off', !on); g.line.classList.toggle('extra-off', !on); }
+}
+/** Lay the extra scenes out in a grid around the (Shift-aligned) row: columns from the base scenes, plus one left of
+    the row and one right of everything in it; rows SCENE_GAP above and below it. */
+function placeExtraScenes() {
+  const box = (el) => (el === scene
+    ? { l: -sceneCur.w / 2, t: -sceneCur.h / 2, w: sceneCur.w, h: sceneCur.h }
+    : { l: parseFloat(el.style.left), t: parseFloat(el.style.top), w: parseFloat(el.style.width), h: parseFloat(el.style.height) });
+  const row = [...baseScenes.map(box), ...genScenes.filter((g) => baseScenes.includes(g.src)).map((g) => box(g.el))];
+  const top = Math.min(...row.map((b) => b.t)), bottom = Math.max(...row.map((b) => b.t + b.h));
+  const right = Math.max(...row.map((b) => b.l + b.w));
+  for (const el of extraScenes) {
+    const { w, h } = sceneStates.get(el)?.cur || sceneCur;
+    const [c, r] = el._cell;
+    const x = c === -1 ? box(baseScenes[0]).l - SCENE_GAP - w : c === 3 ? right + SCENE_GAP : box(baseScenes[c]).l;
+    const y = r === -1 ? top - SCENE_GAP - h : r === 1 ? bottom + SCENE_GAP : -h / 2;
+    el.style.transition = 'none';
+    Object.assign(el.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+  }
+}
+/** Hide mode: hide the scenes / results the active scene overlaps while it's in edit mode; show the rest. */
+function updateOverlapHide() {
+  const on = neighbourMode === 'hide' && scene.classList.contains('editing');
+  const a = { l: -sceneCur.w / 2, t: -sceneCur.h / 2, r: sceneCur.w / 2, b: sceneCur.h / 2 };
+  const hits = (el) => {
+    const l = parseFloat(el.style.left), t = parseFloat(el.style.top);
+    return l < a.r && l + parseFloat(el.style.width) > a.l && t < a.b && t + parseFloat(el.style.height) > a.t;
+  };
+  const hidden = new Set();
+  for (const el of sceneStates.keys()) { const h = on && hits(el); el.classList.toggle('ov-hidden', h); if (h) hidden.add(el); }
+  for (const g of genScenes) {
+    const h = on && hits(g.el); g.el.classList.toggle('ov-hidden', h);
+    if (h) hidden.add(g.el);
+  }
+  // a connection line goes with a hidden result
+  for (const g of genScenes) g.line.classList.toggle('ov-hidden', hidden.has(g.el));
+}
+/* Prototype option: show the 12 extra test scenes around the 3 key scenes (all three neighbour modes) */
+let extrasOn = true;
+function setExtrasOn(on) {
+  if (!on && extraScenes.includes(scene)) { // an extra scene was active: hand over to Scene 1
+    if (scene.classList.contains('editing')) setEditing(baseScenes[0], true); else activateScene(baseScenes[0]);
+  }
+  extrasOn = on;
+  document.getElementById('extrasToggle').checked = on;
+  if (on && neighboursStay()) placeExtraScenes(); // Overlap / Hide: around the row as it is now
+  showExtraScenes(on);
+  layoutGenScenes();                              // Shift: the grid re-aligns with or without them
+  updateOverlapHide();
+}
+document.getElementById('extrasToggle').addEventListener('change', (e) => setExtrasOn(e.target.checked));
+
+function setNeighbourMode(m) {
+  if (m === neighbourMode) return;
+  neighbourMode = m;
+  document.body.dataset.neighbour = m; // Overlap: the other scenes dim while the active one is edited (styles.css)
+  document.querySelectorAll('#neighbourSeg button').forEach((b) => b.classList.toggle('active', b.dataset.neighbour === m));
+  if (m === 'shift') layoutGenScenes(); // re-align straight away
+  updateOverlapHide();
+}
+document.getElementById('neighbourSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (b) setNeighbourMode(b.dataset.neighbour);
+});
+
+/** Lay the row out around the active scene (Shift mode). While cropping, and in Overlap mode, the neighbours stay
+    put (see shiftNeighbours); Overlap only places a new generated scene, right of the scene before it. */
 function layoutGenScenes() {
-  if (crop) return linkActiveScene();   // while cropping the neighbours stay put (see shiftNeighbours)
-  const row = sceneRow();
+  if (crop) return linkActiveScene();
+  if (neighboursStay()) { placeNewGenScenes(); return linkActiveScene(); }
+  // Shift: a grid. Columns -1…3 (the key scenes are columns 0–2 of row 0, the extra scenes fill the cells around
+  // them), each followed by one column per result of its scenes; rows -1, 0, 1. Every column is as wide as its widest
+  // scene and every row as tall as its tallest; scenes are centred in their cells, with SCENE_GAP between cells and
+  // GEN_GAP before a result. The active scene's cell is centred on the origin. With only the key row this is the
+  // old row layout exactly.
   // The active scene counts at its final size, so the neighbours jump straight there even while it animates
   const size = (it) => (it.g ? { w: it.g.w, h: it.g.h } : it.el === scene ? (sizeTween ? sizeTween.to : sceneCur) : sceneStates.get(it.el).cur);
-  const gap = (it) => (it.g ? GEN_GAP : SCENE_GAP);   // gap before this item
-  const ai = row.findIndex((it) => it.el === scene);
-  const xs = [];
-  xs[ai] = -size(row[ai]).w / 2;
-  for (let i = ai + 1; i < row.length; i++) xs[i] = xs[i - 1] + size(row[i - 1]).w + gap(row[i]);
-  for (let i = ai - 1; i >= 0; i--) xs[i] = xs[i + 1] - gap(row[i + 1]) - size(row[i]).w;
-  row.forEach((it, i) => {
-    const { w, h } = size(it);
-    Object.assign(it, { x: xs[i], y: -h / 2, w, h });
-    if (it.el === scene) return;
-    it.el.style.transition = 'none';   // neighbours jump to their new place, no animation
-    Object.assign(it.el.style, { left: `${xs[i]}px`, top: `${-h / 2}px`, width: `${w}px`, height: `${h}px` });
-    if (it.g) {
-      it.g.x = xs[i]; it.g.y = -h / 2;
-      const prevRight = xs[i - 1] + size(row[i - 1]).w;     // linked to the scene (or result) before it
-      Object.assign(it.g.line.style, { left: `${prevRight}px`, top: '0px', width: `${Math.max(0, xs[i] - prevRight)}px` });
+  const cellOf = (el) => { const i = baseScenes.indexOf(el); return i >= 0 ? [i, 0] : el._cell; };
+  const scenes = extrasOn ? allScenes : baseScenes;
+  const cols = [];
+  for (let c = -1; c <= 3; c++) {
+    const members = scenes.filter((el) => cellOf(el)[0] === c);
+    if (!members.length) continue;
+    cols.push({ gen: false, items: members.map((el) => ({ el, r: cellOf(el)[1] })) });
+    const lists = members.map((el) => genScenes.filter((g) => g.src === el));
+    const n = Math.max(0, ...lists.map((l) => l.length));
+    for (let k = 0; k < n; k++) {
+      cols.push({ gen: true, items: members.flatMap((el, j) => (lists[j][k] ? [{ el: lists[j][k].el, g: lists[j][k], r: cellOf(el)[1], k }] : [])) });
     }
-  });
-  return row;
+  }
+  const all = cols.flatMap((col, ci) => col.items.map((it) => Object.assign(it, { ci }, size(it))));
+  const colW = cols.map((col) => Math.max(...col.items.map((it) => it.w)));
+  const rows = [...new Set(all.map((it) => it.r))].sort((a, b) => a - b);
+  const rowH = Object.fromEntries(rows.map((r) => [r, Math.max(...all.filter((it) => it.r === r).map((it) => it.h))]));
+  const act = all.find((it) => it.el === scene);
+  const cx = [];
+  cx[act.ci] = 0;
+  for (let i = act.ci + 1; i < cols.length; i++) cx[i] = cx[i - 1] + colW[i - 1] / 2 + (cols[i].gen ? GEN_GAP : SCENE_GAP) + colW[i] / 2;
+  for (let i = act.ci - 1; i >= 0; i--) cx[i] = cx[i + 1] - colW[i + 1] / 2 - (cols[i + 1].gen ? GEN_GAP : SCENE_GAP) - colW[i] / 2;
+  const cy = {};
+  const ri = rows.indexOf(act.r);
+  cy[act.r] = 0;
+  for (let i = ri + 1; i < rows.length; i++) cy[rows[i]] = cy[rows[i - 1]] + rowH[rows[i - 1]] / 2 + SCENE_GAP + rowH[rows[i]] / 2;
+  for (let i = ri - 1; i >= 0; i--) cy[rows[i]] = cy[rows[i + 1]] - rowH[rows[i + 1]] / 2 - SCENE_GAP - rowH[rows[i]] / 2;
+  for (const it of all) { it.x = cx[it.ci] - it.w / 2; it.y = cy[it.r] - it.h / 2; }
+  for (const it of all) {
+    if (it.el === scene) continue;
+    it.el.style.transition = 'none';   // neighbours jump to their new place, no animation
+    Object.assign(it.el.style, { left: `${it.x}px`, top: `${it.y}px`, width: `${it.w}px`, height: `${it.h}px` });
+    if (it.g) {
+      it.g.x = it.x; it.g.y = it.y;
+      // linked to the scene (or result) before it in the same row
+      const prev = all.find((q) => q.r === it.r && (it.k === 0 ? q.el === it.g.src : q.g && q.g.src === it.g.src && q.k === it.k - 1));
+      const prevRight = prev.x + prev.w;
+      Object.assign(it.g.line.style, { left: `${prevRight}px`, top: `${cy[it.r]}px`, width: `${Math.max(0, it.x - prevRight)}px` });
+    }
+  }
 }
 
 /** Cropping: the world shifts under the camera to keep the active scene centred, so the neighbours shift
@@ -581,7 +706,26 @@ function shiftNeighbours(dx, dy) {
   linkActiveScene();
 }
 /** The connection line from the active scene to its first result starts at the scene's right edge. */
+/** Overlap mode: a new generated scene goes GEN_GAP right of the scene before it; nothing else moves. */
+function placeNewGenScenes() {
+  const row = sceneRow();
+  row.forEach((it, i) => {
+    if (!it.g || it.g.x !== undefined) return;
+    const prev = row[i - 1];
+    const pw = prev.el === scene ? sceneCur.w : prev.g ? prev.g.w : sceneStates.get(prev.el).cur.w;
+    const ph = prev.el === scene ? sceneCur.h : prev.g ? prev.g.h : sceneStates.get(prev.el).cur.h;
+    const pl = prev.el === scene ? -sceneCur.w / 2 : parseFloat(prev.el.style.left);
+    const pcy = (prev.el === scene ? -sceneCur.h / 2 : parseFloat(prev.el.style.top)) + ph / 2;
+    const { w, h } = it.g;
+    Object.assign(it.g, { x: pl + pw + GEN_GAP, y: pcy - h / 2 });
+    it.el.style.transition = 'none';
+    Object.assign(it.el.style, { left: `${it.g.x}px`, top: `${it.g.y}px`, width: `${w}px`, height: `${h}px` });
+    Object.assign(it.g.line.style, { left: `${pl + pw}px`, top: `${pcy}px`, width: `${GEN_GAP}px` });
+  });
+}
+
 function linkActiveScene() {
+  updateOverlapHide();
   const g = genScenes.find((q) => q.src === scene);
   if (!g) return;
   const left = sceneCur.w / 2;
@@ -652,12 +796,18 @@ function setEditing(sceneEl, on) {
     // Leaving: remember how the image sits in the edit-mode frame. Coming back: put it back exactly
     // as it was, instead of working the display rule out again.
     if (!on) editImageSnapshot = { ...images.get(scene) };
+    // Each scene keeps its own mode and size (sceneStates): a scene opened for the first time starts in
+    // Auto-adapt; going back to a scene, after editing others or not, brings back the mode it had.
     // Preview (not editing): the image exactly as originally placed, none of the user's edits
     snapSceneSize(on ? editImageSnapshot : 'original');
   }
   sceneEl.classList.toggle('selected', on); // edit mode = scene selected, until ×
   if (!on) sceneEl.classList.remove('image-selected');
   setPanelsVisible(on);
+  updateOverlapHide(); // Hide mode: the overlapped scenes come back when editing ends
+  // Opening edit mode zooms so the scene fills ~60% of the view (Fit occupancy), centred between the panels.
+  // Instant: the view jumps there, no zoom animation
+  if (on && !was) fitRect(sceneRect(), true);
 }
 // Scene × leaves editing: closes both the task bar and the generation settings
 document.querySelectorAll('.scene-close').forEach((btn) =>
@@ -685,6 +835,9 @@ const RATIOS = [
   { name: 'Landscape', w: 4, h: 3 },
   { name: 'Story', w: 9, h: 16 },
   { name: 'Widescreen', w: 16, h: 9 },
+  // Banners: exact pixel sizes (not affected by 1K/2K/4K); the list shows their ratio after the name
+  { name: 'Banner', px: [5632, 704], showRatio: true },
+  { name: 'Vertical Banner', px: [704, 5632], showRatio: true },
   // Model presets: exact pixel sizes, not affected by 1K/2K/4K
   { name: 'Widescreen', model: 'Nano Banana Pro', px: [3072, 1344], image: 'long' },
   { name: 'Widescreen', model: 'Nano Banana 2.1', px: [3168, 1344], image: 'long' },
@@ -698,8 +851,14 @@ const gen = { res: 2, ratio: RATIOS[0], count: 4, display: 'mix', liveScene: tru
 // liveScene (= size pill Auto mode): on → the current scene shows the selected ratio/size;
 // off → the current scene goes back to its original size, the selection only applies to newly generated scenes.
 
+/** Name in the ratio list / field: banners add their ratio ("Banner 8:1"). */
+function ratioMenuName(r) {
+  if (!r.showRatio) return r.name;
+  const g = (a, b) => (b ? g(b, a % b) : a), k = g(r.w, r.h);
+  return `${r.name} ${r.w / k}:${r.h / k}`;
+}
 function dims(r, res) {
-  if (r.px) return [...r.px]; // fixed-size model preset
+  if (r.px) return [...r.px]; // fixed-size preset (model sizes, banners)
   // long edge = res × 1024, rounded to multiples of 64
   const long = res * 1024;
   const s = long / Math.max(r.w, r.h);
@@ -708,14 +867,15 @@ function dims(r, res) {
 }
 function shapeStyle(r, box = 18) {
   const k = box / Math.max(r.w, r.h);
-  return `width:${Math.round(r.w * k)}px;height:${Math.round(r.h * k)}px`;
+  // at least 4px thick, so very long ratios (banners) still read as an outlined box
+  return `width:${Math.max(4, Math.round(r.w * k))}px;height:${Math.max(4, Math.round(r.h * k))}px`;
 }
 function renderGen() {
   renderCustom();
   if (typeof renderCropMode === 'function' && document.getElementById('iconFixMode')) renderCropMode();
   if (gen.custom) return;
   const [w, h] = dims(gen.ratio, gen.res);
-  document.getElementById('ratioName').innerHTML = gen.ratio.name + (gen.ratio.model ? ` <span class="ratio-model">${gen.ratio.model}</span>` : '');
+  document.getElementById('ratioName').innerHTML = ratioMenuName(gen.ratio) + (gen.ratio.model ? ` <span class="ratio-model">${gen.ratio.model}</span>` : '');
   document.getElementById('resSeg').classList.toggle('is-fixed', !!gen.ratio.px);
   document.getElementById('ratioDims').textContent = `${w}x${h}`;
   // Centre the shape in a fixed 18px slot so the name (and the note under it) always start at the same x
@@ -749,7 +909,7 @@ document.getElementById('ratioBtn').addEventListener('click', (e) => {
     // One flat list: no "Model sizes" header / divider, and no model name under the ratio name
     return `<button data-i="${i}" class="${r === gen.ratio && !gen.custom ? 'active' : ''}">
       <span style="width:18px;display:flex;justify-content:center"><span class="ratio-shape" style="${shapeStyle(r, 16)}"></span></span>
-      <span class="ratio-name">${r.name}</span><span class="ratio-dims">${w}x${h}</span></button>`;
+      <span class="ratio-name">${ratioMenuName(r)}</span><span class="ratio-dims">${w}x${h}</span></button>`;
   }).join('') + `<button data-custom="1" class="ratio-custom${gen.custom ? ' active' : ''}"><span class="ratio-name">Custom</span></button>`;
   const r = e.currentTarget.getBoundingClientRect();
   Object.assign(ratioMenu.style, { left: `${r.left}px`, top: `${r.bottom + 6}px`, width: `${r.width}px` });
@@ -1268,7 +1428,7 @@ function shiftSceneContent(sceneEl, dx, dy) {
   cam.x -= dx * cam.z; cam.y -= dy * cam.z;
   target.x -= dx * cam.z; target.y -= dy * cam.z;
   gridOrigin.x += dx; gridOrigin.y += dy; // background dots don't move
-  if (crop) shiftNeighbours(dx, dy); // cropping: the other scenes stay put on screen
+  if (crop || neighboursStay()) shiftNeighbours(dx, dy); // cropping / Overlap / Hide: the other scenes stay put on screen
   else layoutGenScenes();
   render();
 }
@@ -1582,7 +1742,7 @@ const sizeOpenObserver = new MutationObserver(() => {
   if (wasOpen) closeSizeBarAnim();
   else if (!sizeBarEl.classList.contains('closing')) { sizeBarEl.style.width = ''; sizeBarEl.style.transition = ''; }
 });
-for (const el of baseScenes) sizeOpenObserver.observe(el, { attributes: true, attributeFilter: ['class'] });
+for (const el of allScenes) sizeOpenObserver.observe(el, { attributes: true, attributeFilter: ['class'] });
 /** Active → default: the bar shrinks back (the right side is clipped first) while W / H / reset fade out. */
 function closeSizeBarAnim() {
   sizeBarEl.style.transition = 'none'; sizeBarEl.style.width = '';
@@ -1784,7 +1944,7 @@ function updateToolbarCrop() {
 }
 {
   const obs = new MutationObserver(updateToolbarCrop);
-  for (const el of baseScenes) obs.observe(el, { attributes: true, attributeFilter: ['class'] });
+  for (const el of allScenes) obs.observe(el, { attributes: true, attributeFilter: ['class'] });
 }
 tbCrop.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -1832,13 +1992,19 @@ function activateScene(el) {
   sceneStates.delete(el);
   el.appendChild(sceneSizeEl);   // the size pill moves to the active scene
   sizeAnchored = false;
+  scene.classList.remove('active-scene');
   scene = el;
+  el.classList.add('active-scene'); // stacks above the other scenes (Overlap mode)
   el.style.transition = '';      // the active scene animates its own resizes again
   el.classList.add('no-anim');   // …but not this move to the origin (the camera compensates)
   requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('no-anim')));
   ({ custom: sceneCustom, own: sceneOwnCustom, reset: resetPoint, mode: cropMode, anchor: mixAnchor, snap: editImageSnapshot, tip: customTipOn } = st);
   sceneCur = { ...st.cur };
   Object.assign(gen, st.gen);
+  if (neighboursStay()) { // nothing is re-laid out: move the rest with the world re-centring
+    for (const o of sceneStates.keys()) o.style.transition = 'none';
+    shiftNeighbours(-cx, -cy);
+  }
   cancelTween();
   cam.x += cx * cam.z; cam.y += cy * cam.z;
   target.x += cx * cam.z; target.y += cy * cam.z;
@@ -1856,7 +2022,7 @@ function activateScene(el) {
 }
 
 renderGen();
-for (const el of baseScenes) {
+for (const el of allScenes) {
   el._sample = 'square';
   setImage(el, null, 2048, 2048); // sample image fills the default 2K square
   initLayers(el);
@@ -1865,7 +2031,11 @@ for (const el of baseScenes) {
   if (el !== scene) sceneStates.set(el, defaultSceneState());
 }
 applySceneSize(true);
+scene.classList.add('active-scene');
+document.body.dataset.neighbour = neighbourMode;
+showExtraScenes(extrasOn);
 layoutGenScenes(); // Scenes 2 and 3 to the right of Scene 1 (the first view stays on Scene 1, in edit mode)
+setNeighbourMode('overlap'); // default neighbour option: the scenes stay put, the edited one covers them
 
 // Expose for console experiments
 /** Step to the next aspect ratio — used by the Tuning panel's preview. */
