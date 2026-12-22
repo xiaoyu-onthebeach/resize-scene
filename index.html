@@ -226,7 +226,8 @@
           <!-- Figma: Frame 323 — note under the aspect ratio field while the scene is a custom size that doesn't
                match the selected output size -->
           <div class="ratio-note" id="customTip" role="status" hidden>
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6.75" stroke="currentColor" stroke-width="1.5"/><path d="M8 7.25V11.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="4.9" r="1" fill="currentColor"/></svg>
+            <!-- Button 24 / Ghost icon > info 16 (icon/Button 24/Ghost icon.svg) -->
+            <span class="ratio-note-icon" aria-hidden="true"><svg width="16" height="16" viewBox="5 4 16 16" fill="none"><path d="M13 4C17.4183 4 21 7.58172 21 12C21 16.4183 17.4183 20 13 20C8.58172 20 5 16.4183 5 12C5 7.58172 8.58172 4 13 4ZM13 5.5C9.41015 5.5 6.5 8.41015 6.5 12C6.5 15.5899 9.41015 18.5 13 18.5C16.5899 18.5 19.5 15.5899 19.5 12C19.5 8.41015 16.5899 5.5 13 5.5ZM13.75 16H12.25V11H13.75V16ZM13 8C13.5523 8 14 8.44772 14 9C14 9.55228 13.5523 10 13 10C12.4477 10 12 9.55228 12 9C12 8.44772 12.4477 8 13 8Z" fill="#fff"/></svg></span>
             <span>Your scene is custom size. Image will be generated in the selected ratio.</span>
           </div>
 
@@ -371,6 +372,14 @@
         <span class="switch-track"><span class="switch-thumb"></span></span>
       </label>
     </div>
+    <div class="tune-row">
+      <label class="switch" title="Overlap: add a tight contact layer (0 2 6 0, #131316 at 50%) under the lift shadow of the edited scene">
+        <span>Shadow contact layer</span>
+        <input type="checkbox" id="shadowContactToggle" />
+        <span class="switch-track"><span class="switch-thumb"></span></span>
+      </label>
+    </div>
+    <p class="tune-note">Overlap: the edited scene casts a lift shadow (0 12 32 8, #131316 at 50%) while it covers another scene; the contact layer adds a crisper edge.</p>
 
     <div class="tune-group">SIZE PILL STYLE</div>
     <div class="tune-seg" id="pillStyleSeg">

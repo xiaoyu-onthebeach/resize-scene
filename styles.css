@@ -203,6 +203,8 @@ button {
   transition-timing-function: var(--scene-ease, cubic-bezier(.2, .7, .2, 1));
 }
 .scene-img { display: block; width: 100%; height: 100%; object-fit: fill; pointer-events: none; -webkit-user-drag: none; }
+/* Scene 11 (light.png): mirrored, so the empty background is on the right */
+#scene-x8 .scene-img { transform: scaleX(-1); }
 
 /* Part of the image outside the frame: visible (dimmed) only while the image is selected */
 .scene-overflow { pointer-events: none; opacity: 0; transition: opacity var(--overflow-dur, .15s); }
@@ -821,30 +823,29 @@ body.crop-dragging .size-bar, body.crop-dragging .tb-bar { visibility: hidden; }
 }
 .ratio-select:hover { background: var(--hover); }
 .ratio-row { width: 100%; height: 38px; display: flex; align-items: center; gap: 12px; flex: none; }
-/* Figma: Tooltip (286×56, max 308) > Frame 323 — custom-size note under the aspect ratio field: row, padding 12, gap 8, 286×56, #2F2F37, radius 8 */
+/* Figma: Frame 323 — custom-size note under the aspect ratio field: row, centred, padding 12, gap 8, 286×56,
+   #2F2F37, radius 8 */
 .ratio-note {
   box-sizing: border-box;
   display: flex; flex-direction: row; align-items: center;
   padding: 12px; gap: 8px;
-  width: 100%; min-width: 50px; max-width: 308px; min-height: 56px; flex: none; align-self: stretch;
+  width: 100%; height: 56px; flex: none; align-self: stretch;   /* 286 = the panel's content width */
   margin-bottom: 16px;
   background: #2F2F37; border-radius: 8px;
-  /* Figma: Tooltip shadow */
+  /* Desktop/Caption */
+  color: #fff; font-size: 12px; font-weight: 400; line-height: 16px; letter-spacing: -0.01em;
+}
+.ratio-note[hidden] { display: none; }
+/* Button 24 / Ghost icon: 24×24, radius 8, the info 16 icon centred */
+.ratio-note-icon {
+  flex: none; width: 24px; height: 24px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: 8px;
   box-shadow: 0 1px 6px -1px rgba(0, 0, 0, 0.02);
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.03)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.02));
-  color: #fff; font-size: 13px; line-height: 16px;
 }
-.ratio-note { position: relative; }
-/* Arrow at the top centre, pointing up at the aspect ratio field: 16×8, slightly rounded tip */
-.ratio-note::before {
-  content: ""; position: absolute; top: -5px; left: calc(50% - 5.5px);
-  width: 11px; height: 11px;
-  background: inherit; border-radius: 2px 0 0 0;
-  transform: rotate(45deg);
-}
-.ratio-note svg, .ratio-note span { flex: none; position: relative; }
-.ratio-note span { flex: 1; }
-.ratio-note[hidden] { display: none; }
+.ratio-note-icon svg { display: block; width: 16px; height: 16px; }
+.ratio-note > span:last-child { flex: 1 1 auto; }   /* the text takes the rest of the row */
 .ratio-shape {
   width: 18px; height: 18px; flex: 0 0 auto;
   border: 1.5px solid #fff; border-radius: 3px;
@@ -1056,15 +1057,32 @@ body.crop-dragging .size-bar, body.crop-dragging .tb-bar { visibility: hidden; }
 .gen-scene { position: absolute; transition: opacity 320ms ease, transform 420ms cubic-bezier(.2, .7, .2, 1); }
 .gen-scene.entering { opacity: 0; transform: translateX(calc(40px * var(--iz, 1))); }
 /* Neighbour scenes: Overlap — the active scene stacks above the others; while it's being edited, the other scenes
-   and results dim to 30% */
+   and results dim to 50%, the ones it overlaps too (.ov-under, set in app.js; tried at 20%) */
 .scene.active-scene { z-index: 6; }   /* above the other scenes' heads / pills (z-index up to 5) */
 body[data-neighbour="overlap"] #world:has(.scene.active-scene.editing) .scene:not(.active-scene),
 body[data-neighbour="overlap"] #world:has(.scene.active-scene.editing) .gen-scene:not(.entering),
-body[data-neighbour="overlap"] #world:has(.scene.active-scene.editing) .gen-link { opacity: .3; }
-/* …and its empty frame area is filled with the canvas colour, so it covers what's underneath */
-body[data-neighbour="overlap"] .scene.active-scene.editing .scene-frame { background: #131316; }
+body[data-neighbour="overlap"] #world:has(.scene.active-scene.editing) .gen-link { opacity: .5; }
+body[data-neighbour="overlap"] #world:has(.scene.active-scene.editing) .ov-under:not(.active-scene) { opacity: .5; }   /* :not() matches the specificity above */
+/* (its empty frame area stays transparent, also over a neighbour: the covered scene shows through, dimmed) */
+/* …and once its ratio or size has been changed (.resized, app.js) it lifts off the rest: a drop shadow in the canvas colour (#131316). Two layers —
+   a tight contact shadow for the edge, a wide soft one for the lift — sized in screen px (× --iz), so it reads
+   the same at any zoom. Light from above: both fall slightly downwards. */
+body[data-neighbour="overlap"] .scene.active-scene.editing.resized .scene-frame {
+  /* lift layer (the contact layer is a prototype option, below) */
+  box-shadow: 0 calc(12px * var(--iz, 1)) calc(32px * var(--iz, 1)) calc(8px * var(--iz, 1)) rgba(19, 19, 22, 0.5);
+}
+/* Prototype option "Shadow contact layer": a tight contact shadow under the lift layer */
+body.shadow-contact[data-neighbour="overlap"] .scene.active-scene.editing.resized .scene-frame {
+  box-shadow:
+    0 calc(2px * var(--iz, 1)) calc(6px * var(--iz, 1)) 0 rgba(19, 19, 22, 0.5),
+    0 calc(12px * var(--iz, 1)) calc(32px * var(--iz, 1)) calc(8px * var(--iz, 1)) rgba(19, 19, 22, 0.5);
+}
 /* Hide: the scenes / results the editing scene overlaps are hidden until it leaves edit mode */
-.extra-off { display: none !important; }   /* extra test scenes: Overlap / Hide only */
+/* Flow lines between test scenes (app.js): world coordinates, under the scenes */
+.flow-links { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.extra-off { display: none !important; }   /* extra test scenes, when switched off */
+/* Scene without an image (text & shape only): no image, no image hit area */
+.scene.no-image .img-box { display: none; }
 .ov-hidden { opacity: 0 !important; }   /* opacity, so layers that force visibility hide too */
 .ov-hidden, .ov-hidden * { pointer-events: none !important; }
 .gs-head {

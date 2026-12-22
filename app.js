@@ -591,22 +591,27 @@ function placeExtraScenes() {
     Object.assign(el.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
   }
 }
-/** Hide mode: hide the scenes / results the active scene overlaps while it's in edit mode; show the rest. */
+/** While the active scene is in edit mode, mark the scenes / results it overlaps: Hide mode hides them
+    (ov-hidden), Overlap mode dims them further (ov-under, 20% vs 50% for the rest; styles.css). */
 function updateOverlapHide() {
-  const on = neighbourMode === 'hide' && scene.classList.contains('editing');
+  const editing = scene.classList.contains('editing');
+  const hide = neighbourMode === 'hide' && editing, under = neighbourMode === 'overlap' && editing;
   const a = { l: -sceneCur.w / 2, t: -sceneCur.h / 2, r: sceneCur.w / 2, b: sceneCur.h / 2 };
   const hits = (el) => {
     const l = parseFloat(el.style.left), t = parseFloat(el.style.top);
     return l < a.r && l + parseFloat(el.style.width) > a.l && t < a.b && t + parseFloat(el.style.height) > a.t;
   };
-  const hidden = new Set();
-  for (const el of sceneStates.keys()) { const h = on && hits(el); el.classList.toggle('ov-hidden', h); if (h) hidden.add(el); }
-  for (const g of genScenes) {
-    const h = on && hits(g.el); g.el.classList.toggle('ov-hidden', h);
-    if (h) hidden.add(g.el);
+  const hit = new Set();
+  for (const el of [...sceneStates.keys(), ...genScenes.map((g) => g.el)]) if ((hide || under) && hits(el)) hit.add(el);
+  for (const el of [...sceneStates.keys(), ...genScenes.map((g) => g.el)]) {
+    el.classList.toggle('ov-hidden', hide && hit.has(el));
+    el.classList.toggle('ov-under', under && hit.has(el));
   }
-  // a connection line goes with a hidden result
-  for (const g of genScenes) g.line.classList.toggle('ov-hidden', hidden.has(g.el));
+  // a connection line goes with its result
+  for (const g of genScenes) {
+    g.line.classList.toggle('ov-hidden', hide && hit.has(g.el));
+    g.line.classList.toggle('ov-under', under && hit.has(g.el));
+  }
 }
 /* Prototype option: show the 12 extra test scenes around the 3 key scenes (all three neighbour modes) */
 let extrasOn = true;
@@ -622,6 +627,8 @@ function setExtrasOn(on) {
   updateOverlapHide();
 }
 document.getElementById('extrasToggle').addEventListener('change', (e) => setExtrasOn(e.target.checked));
+// Prototype option: contact layer under the Overlap lift shadow (styles.css, body.shadow-contact)
+document.getElementById('shadowContactToggle').addEventListener('change', (e) => document.body.classList.toggle('shadow-contact', e.target.checked));
 
 function setNeighbourMode(m) {
   if (m === neighbourMode) return;
@@ -644,8 +651,8 @@ function layoutGenScenes() {
   // Shift: a grid. Columns -1…3 (the key scenes are columns 0–2 of row 0, the extra scenes fill the cells around
   // them), each followed by one column per result of its scenes; rows -1, 0, 1. Every column is as wide as its widest
   // scene and every row as tall as its tallest; scenes are centred in their cells, with SCENE_GAP between cells and
-  // GEN_GAP before a result. The active scene's cell is centred on the origin. With only the key row this is the
-  // old row layout exactly.
+  // GEN_GAP before a result. The active scene's cell is centred on the origin, so a resize grows from its centre.
+  // With only the key row this is the old row layout exactly.
   // The active scene counts at its final size, so the neighbours jump straight there even while it animates
   const size = (it) => (it.g ? { w: it.g.w, h: it.g.h } : it.el === scene ? (sizeTween ? sizeTween.to : sceneCur) : sceneStates.get(it.el).cur);
   const cellOf = (el) => { const i = baseScenes.indexOf(el); return i >= 0 ? [i, 0] : el._cell; };
@@ -666,11 +673,11 @@ function layoutGenScenes() {
   const rows = [...new Set(all.map((it) => it.r))].sort((a, b) => a - b);
   const rowH = Object.fromEntries(rows.map((r) => [r, Math.max(...all.filter((it) => it.r === r).map((it) => it.h))]));
   const act = all.find((it) => it.el === scene);
-  const cx = [];
+  const cx = [];   // column centres
   cx[act.ci] = 0;
   for (let i = act.ci + 1; i < cols.length; i++) cx[i] = cx[i - 1] + colW[i - 1] / 2 + (cols[i].gen ? GEN_GAP : SCENE_GAP) + colW[i] / 2;
   for (let i = act.ci - 1; i >= 0; i--) cx[i] = cx[i + 1] - colW[i + 1] / 2 - (cols[i + 1].gen ? GEN_GAP : SCENE_GAP) - colW[i] / 2;
-  const cy = {};
+  const cy = {};   // row centres
   const ri = rows.indexOf(act.r);
   cy[act.r] = 0;
   for (let i = ri + 1; i < rows.length; i++) cy[rows[i]] = cy[rows[i - 1]] + rowH[rows[i - 1]] / 2 + SCENE_GAP + rowH[rows[i]] / 2;
@@ -685,7 +692,7 @@ function layoutGenScenes() {
       // linked to the scene (or result) before it in the same row
       const prev = all.find((q) => q.r === it.r && (it.k === 0 ? q.el === it.g.src : q.g && q.g.src === it.g.src && q.k === it.k - 1));
       const prevRight = prev.x + prev.w;
-      Object.assign(it.g.line.style, { left: `${prevRight}px`, top: `${cy[it.r]}px`, width: `${Math.max(0, it.x - prevRight)}px` });
+      Object.assign(it.g.line.style, { left: `${prevRight}px`, top: `${prev.y + prev.h / 2}px`, width: `${Math.max(0, it.x - prevRight)}px` });
     }
   }
 }
@@ -953,6 +960,7 @@ let sceneCur = { w: 0, h: 0 }; // rendered scene size (world px)
 
 function setSceneBox(w, h) {
   sceneCur = { w, h };
+  if (scene.classList.contains('no-image')) layoutLayers(scene); // the layer group follows the frame, not an image
   if (typeof layoutGenScenes === 'function') layoutGenScenes(); // connection line starts at the frame's right edge
   Object.assign(scene.style, { left: `${-w / 2}px`, top: `${-h / 2}px`, width: `${w}px`, height: `${h}px` });
   const pw = scene.querySelector('.sp-w'), ph = scene.querySelector('.sp-h'); // size pill text
@@ -1003,7 +1011,12 @@ function fitRectOnResize(r, instant, startTime, snap = instant) {
   fitRect(r, instant || snap, startTime);
 }
 
+/** The user changed the scene's ratio or size: from now on it lifts off the others with a drop shadow while it's
+    edited (Overlap; styles.css .resized). Kept per scene. */
+function markResized() { scene.classList.add('resized'); }
+
 function applySceneSize(instant = false) {
+  if (!instant) markResized();
   const r = sceneRect();
   syncSampleImage(r);
   scene.dataset.size = `${r.w}×${r.h}`;
@@ -1221,12 +1234,38 @@ function relinkLayers(sceneEl) {
 
 const layerRule = (L) => L.def.rule || layerState.mode;
 
+/* ───────── Scenes without an image (text & shape only) ─────────
+   The text & shape layers move as ONE group, placed against the scene frame (there is no image to follow):
+   the group box (all of them together) is never resized, and the gaps between it and the frame borders keep
+   their proportion (left : right, top : bottom) — like "Keep size", with the group as the box and the frame
+   as the reference. Inside the group the layers keep their exact positions. If the group is bigger than the
+   frame it overflows (and is clipped by the frame). */
+function frameOf(el) {
+  return el === scene ? sceneCur : sceneStates.get(el)?.cur || { w: parseFloat(el.style.width), h: parseFloat(el.style.height) };
+}
+function linkLayerGroup(sceneEl) {
+  const list = (sceneLayers.get(sceneEl) || []).filter((L) => L.def.group === 'design');
+  if (!list.length) return;
+  const F = frameOf(sceneEl);
+  const l = Math.min(...list.map((L) => L.box.x - L.box.w / 2)), t = Math.min(...list.map((L) => L.box.y - L.box.h / 2));
+  const gw = Math.max(...list.map((L) => L.box.x + L.box.w / 2)) - l, gh = Math.max(...list.map((L) => L.box.y + L.box.h / 2)) - t;
+  // share of the free space (frame − group) before the group; the frame is centred on 0, 0
+  const share = (pos, size, frame) => (Math.abs(frame - size) < 1e-6 ? 0.5 : (pos + frame / 2) / (frame - size));
+  sceneEl._grp = { gx: share(l, gw, F.w), gy: share(t, gh, F.h), gw, gh, offs: new Map(list.map((L) => [L.def.id, { dx: L.box.x - l, dy: L.box.y - t }])) };
+}
+
 function layoutLayers(sceneEl) {
   const list = sceneLayers.get(sceneEl), m = images.get(sceneEl);
   if (!list || !m) return;
+  const grp = sceneEl.classList.contains('no-image') && sceneEl._grp;
+  let gl = 0, gt = 0;
+  if (grp) { const F = frameOf(sceneEl); gl = -F.w / 2 + grp.gx * (F.w - grp.gw); gt = -F.h / 2 + grp.gy * (F.h - grp.gh); }
   for (const L of list) {
     const r = L.rel, rule = layerRule(L);
-    if (r && rule === 'edges') {
+    const o = grp && grp.offs.get(L.def.id);
+    if (o) {
+      L.box = { x: gl + o.dx, y: gt + o.dy, w: L.box.w, h: L.box.h }; // no-image scene: the group moves, never resizes
+    } else if (r && rule === 'edges') {
       // Fixed size; the gaps to the image borders keep the same proportion (left : right, top : bottom)
       L.box = {
         x: m.x - m.w / 2 + r.gx * (m.w - r.w) + r.w / 2,
@@ -1345,7 +1384,7 @@ function endImageDrag(e) {
    the code relies on that), so every crop step shifts the image, layers and camera by the opposite
    amount — on screen nothing moves except the edge you drag. */
 let crop = null;        // cropping state is on
-let cropDrag = null;    // { mode: 'resize' | 'move', dir, sx, sy, start: {w, h}, applied: {x, y}, moved }
+let cropDrag = null;    // { mode: 'resize' | 'image', dir, sx, sy, start: {w, h}, applied: {x, y}, moved }
 let cropSwallow = false;
 
 function selectScene(sceneEl) {
@@ -1396,7 +1435,7 @@ function exitCrop() {
   updateToolbarCrop();
   // Crop confirmed after a resize: the scene keeps its size, the ratio selection stays as it is,
   // and a tooltip under the ratio field says the output uses that ratio
-  if (resized) { setLiveSceneOff(); showCustomTip(); }
+  if (resized) { setLiveSceneOff(); showCustomTip(); markResized(); }
 }
 
 /** A customized scene keeps its own size: switch to Fix mode (without resizing). */
@@ -1428,20 +1467,33 @@ function shiftSceneContent(sceneEl, dx, dy) {
   cam.x -= dx * cam.z; cam.y -= dy * cam.z;
   target.x -= dx * cam.z; target.y -= dy * cam.z;
   gridOrigin.x += dx; gridOrigin.y += dy; // background dots don't move
+  if (crop) markResized();               // dragging a crop edge resizes the scene
   if (crop || neighboursStay()) shiftNeighbours(dx, dy); // cropping / Overlap / Hide: the other scenes stay put on screen
   else layoutGenScenes();
   render();
 }
 
+/** Is the pointer over the (unclipped) image of the scene being cropped? */
+function overCropImage(e) {
+  const r = scene.querySelector('.scene-overflow').getBoundingClientRect();
+  return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+}
+// Cropping: the move cursor only over the image (it can be dragged); the empty area has the default cursor
+canvas.addEventListener('pointermove', (e) => {
+  if (!crop || cropDrag) return;
+  const box = scene.querySelector('.crop-box');
+  box.style.cursor = overCropImage(e) ? 'move' : 'default';
+});
+
 function startCropDrag(e, handle) {
   e.preventDefault();
   if (document.activeElement?.matches('.size-bar input, .tb-bar input, .custom-size input')) document.activeElement.blur(); // let W / H follow the drag
   const h = handle || e.target.closest('.crop-h')?.dataset.h;
-  // Inside the box: on the image → move the image under the box; on empty area → move the box
-  const r = scene.querySelector('.scene-overflow').getBoundingClientRect(); // full image, unclipped
-  const onImage = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  // Inside the box: on the image → move the image under the box; on empty area → nothing (the box itself
+  // doesn't move; only its edges and corners resize it)
+  if (!h && !overCropImage(e)) { e.preventDefault(); return; }
   cropDrag = {
-    mode: h ? 'resize' : onImage ? 'image' : 'move', dir: h ? HANDLE_DIR[h] : null,
+    mode: h ? 'resize' : 'image', dir: h ? HANDLE_DIR[h] : null,
     sx: e.clientX, sy: e.clientY, start: { ...sceneCur }, img: { ...images.get(scene) },
     applied: { x: 0, y: 0 }, moved: false,
   };
@@ -1467,8 +1519,7 @@ function moveCropDrag(e) {
   }
   // New frame rect in the coordinates the drag started in (frame was centred on 0, 0)
   let x0 = -s.w / 2, y0 = -s.h / 2, x1 = s.w / 2, y1 = s.h / 2;
-  if (d.mode === 'move') { x0 += dx; x1 += dx; y0 += dy; y1 += dy; }
-  else {
+  {
     const [hx, hy] = d.dir, min = 64; // smallest frame, world px
     if (hx < 0) x0 = Math.min(x0 + dx, x1 - min);
     if (hx > 0) x1 = Math.max(x1 + dx, x0 + min);
@@ -1636,6 +1687,7 @@ function applyCustomInput() {
   renderCustom();
   renderSizeControl();
   updateRevert();
+  markResized();
   if (!crop) { setLiveSceneOff(); showCustomTip(); requestAnimationFrame(() => scene.classList.remove('no-anim')); }
 }
 
@@ -1667,6 +1719,7 @@ function setSceneSizeManual(w, h) {
   renderCustom();
   renderSizeControl();
   updateRevert();
+  markResized();
   if (!crop) { setLiveSceneOff(); showCustomTip(); requestAnimationFrame(() => scene.classList.remove('no-anim')); }
 }
 /* Scene size mode, set from the size pill / bar (replaces the old "Show scene in output ratio" toggle):
@@ -2030,12 +2083,61 @@ for (const el of allScenes) {
   el.style.setProperty('--thumb', 'url("assets/scene-sample.jpg")');
   if (el !== scene) sceneStates.set(el, defaultSceneState());
 }
+/* Scene 12: no image, only the text & shape layers (they move as a group against the frame) */
+{
+  const el = document.getElementById('scene-x9');
+  el.classList.remove('show-stickers');
+  el.classList.add('show-layers', 'no-image');
+  linkLayerGroup(el);
+  layoutLayers(el);
+}
+/* Scenes 11 and 13: their own image instead of the sample (no layers / stickers), filling the 2K frame
+   (cover: scaled to the frame's longer need, centred, the overflow cropped). */
+for (const [id, src, iw, ih] of [['scene-x8', 'assets/light.png', 2400, 1792], ['scene-x10', 'assets/black.png', 973, 1200]]) {
+  const el = document.getElementById(id);
+  el.classList.remove('show-layers', 'show-stickers');
+  el._sample = null; // its own image: presets don't swap samples
+  const k = Math.max(2048 / iw, 2048 / ih);
+  setImage(el, src, Math.round(iw * k), Math.round(ih * k));
+  if (id === 'scene-x8') { // mirrored (styles.css): keep the products whole — image's left edge on the frame's left edge
+    const dx = (images.get(el).w - 2048) / 2;
+    images.get(el).x = dx; originalImages.get(el).x = dx;
+    applyImage(el);
+  }
+  sceneStates.get(el).snap = { ...images.get(el) }; // edit mode opens with the same fill (not the display rule's fit)
+}
 applySceneSize(true);
 scene.classList.add('active-scene');
 document.body.dataset.neighbour = neighbourMode;
 showExtraScenes(extrasOn);
 layoutGenScenes(); // Scenes 2 and 3 to the right of Scene 1 (the first view stays on Scene 1, in edit mode)
 setNeighbourMode('overlap'); // default neighbour option: the scenes stay put, the edited one covers them
+
+/* Flow lines between test scenes: #757575, 1px on screen, slightly curved, from the centre of a scene's bottom edge to the centre of
+   another's top edge. Scene 4 → Scenes 9, 1, 2, 3, 10; Scene 9 → Scenes 11–15. Redrawn whenever a scene moves. */
+const FLOW_LINKS = [
+  ['scene-x1', ['scene-x6', 'scene-1', 'scene-2', 'scene-3', 'scene-x7']],
+  ['scene-x6', ['scene-x8', 'scene-x9', 'scene-x10', 'scene-x11', 'scene-x12']],
+].flatMap(([from, tos]) => tos.map((to) => [document.getElementById(from), document.getElementById(to)]));
+const flowSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+flowSvg.setAttribute('class', 'flow-links');
+world.prepend(flowSvg); // under the scenes
+let flowKey = '';
+(function drawFlowLinks() {
+  const box = (el) => ({ l: parseFloat(el.style.left), t: parseFloat(el.style.top), w: parseFloat(el.style.width), h: parseFloat(el.style.height) });
+  const shown = (el) => !el.classList.contains('extra-off') && !el.classList.contains('ov-hidden');
+  const segs = FLOW_LINKS.filter(([a, b]) => shown(a) && shown(b)).map(([a, b]) => {
+    const A = box(a), B = box(b);
+    // gentle S-curve: leaves and arrives vertically, control points half the height apart
+    const x1 = A.l + A.w / 2, y1 = A.t + A.h, x2 = B.l + B.w / 2, y2 = B.t, k = Math.max(40, (y2 - y1) / 2);
+    return `M${x1},${y1}C${x1},${y1 + k} ${x2},${y2 - k} ${x2},${y2}`;
+  }).join('');
+  if (segs !== flowKey) {
+    flowKey = segs;
+    flowSvg.innerHTML = segs ? `<path d="${segs}" stroke="#757575" stroke-width="1" fill="none" vector-effect="non-scaling-stroke" />` : '';
+  }
+  requestAnimationFrame(drawFlowLinks);
+})();
 
 // Expose for console experiments
 /** Step to the next aspect ratio — used by the Tuning panel's preview. */
