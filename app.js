@@ -2136,8 +2136,28 @@ let flowKey = '';
     flowKey = segs;
     flowSvg.innerHTML = segs ? `<path d="${segs}" stroke="#757575" stroke-width="1" fill="none" vector-effect="non-scaling-stroke" />` : '';
   }
+  drawFrameDots();
   requestAnimationFrame(drawFlowLinks);
 })();
+
+// Scene background: the same dot grid as the canvas, lined up with it, so a scene reads as a window onto the
+// canvas but still covers whatever sits underneath (e.g. neighbours in Overlap). The frame lives inside the zoomed
+// world, so the canvas grid (screen px) is converted into the frame's own px: divide by the zoom.
+function drawFrameDots() {
+  const c = canvas.getBoundingClientRect(), cs = canvas.style;
+  const step = parseFloat(cs.backgroundSize), [px, py] = cs.backgroundPosition.split(' ').map(parseFloat);
+  if (!step) return;
+  const z = cam.z, size = `${step / z}px ${step / z}px`;
+  for (const f of document.querySelectorAll('.scene-frame')) {
+    const r = f.getBoundingClientRect();
+    if (!r.width) continue;
+    const pos = `${(c.left + px - r.left) / z}px ${(c.top + py - r.top) / z}px`;
+    if (f._dotPos !== pos || f._dotSize !== size) {
+      f._dotPos = pos; f._dotSize = size;
+      f.style.backgroundSize = size; f.style.backgroundPosition = pos;
+    }
+  }
+}
 
 // Expose for console experiments
 /** Step to the next aspect ratio — used by the Tuning panel's preview. */

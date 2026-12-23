@@ -184,7 +184,9 @@ button {
 .scene-frame {
   position: absolute; inset: 0;
   overflow: hidden;
-  background: transparent;   /* empty frame area shows the canvas through */
+  /* empty frame area: the canvas dot grid (size/position set per frame in app.js so the dots line up with the canvas) */
+  background-color: #131316;
+  background-image: radial-gradient(circle, var(--dot) calc(1px * var(--iz, 1)), transparent calc(1.2px * var(--iz, 1)));
   outline: calc(1px * var(--iz, 1)) solid rgba(255,255,255,0.08);
 }
 /* Image layers — all share one box: size --img-w/--img-h, offset --img-x/--img-y
@@ -515,7 +517,7 @@ body.scrubbing, body.scrubbing * { cursor: ew-resize !important; user-select: no
 
 /* ── Cropping state ──
    The crop box is the scene frame: the image inside it shows at 100%, the image outside at 30%,
-   and empty frame area stays transparent. */
+   and empty frame area shows the canvas dot grid. */
 .crop-box {
   position: absolute; inset: 0; z-index: 2;
   display: none;
@@ -1063,7 +1065,7 @@ body[data-neighbour="overlap"] #world:has(.scene.active-scene.editing) .scene:no
 body[data-neighbour="overlap"] #world:has(.scene.active-scene.editing) .gen-scene:not(.entering),
 body[data-neighbour="overlap"] #world:has(.scene.active-scene.editing) .gen-link { opacity: .5; }
 body[data-neighbour="overlap"] #world:has(.scene.active-scene.editing) .ov-under:not(.active-scene) { opacity: .5; }   /* :not() matches the specificity above */
-/* (its empty frame area stays transparent, also over a neighbour: the covered scene shows through, dimmed) */
+/* (its empty frame area shows the canvas dot grid on a solid fill, so a neighbour underneath is covered) */
 /* …and once its ratio or size has been changed (.resized, app.js) it lifts off the rest: a drop shadow in the canvas colour (#131316). Two layers —
    a tight contact shadow for the edge, a wide soft one for the lift — sized in screen px (× --iz), so it reads
    the same at any zoom. Light from above: both fall slightly downwards. */
